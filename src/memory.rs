@@ -24,6 +24,33 @@ const MIN_POINT_DIST2: i64 = 9;
 
 pub type Strokes = Vec<Vec<(i32, i32, i32)>>;
 
+/// The memory-wiping charm the writer can cast on the page. Which spelling
+/// they used decides the language the diary answers the wipe in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Obliviate {
+    /// Written "一忘皆空".
+    Chinese,
+    /// Written "Obliviate" (any casing).
+    English,
+}
+
+/// Recognise the memory-wiping charm from the diary's faithful transcription
+/// of THIS page. Returns `Some(..)` only when the writer's words are the charm
+/// and nothing else — so merely mentioning it in a sentence never wipes the
+/// diary by accident. Surrounding quotes/punctuation and stray spaces (the
+/// vision model sometimes splits CJK glyphs) are ignored.
+pub fn obliviate_charm(transcript: &str) -> Option<Obliviate> {
+    let compact: String = transcript.chars().filter(|c| !c.is_whitespace()).collect();
+    let core = compact.trim_matches(|c: char| !c.is_alphanumeric());
+    if core.eq_ignore_ascii_case("obliviate") {
+        return Some(Obliviate::English);
+    }
+    if core == "一忘皆空" {
+        return Some(Obliviate::Chinese);
+    }
+    None
+}
+
 #[derive(Clone)]
 pub struct Entry {
     /// Unix seconds when the page was committed. Also the strokes filename.
@@ -148,6 +175,19 @@ impl MemoryStore {
         if let Err(e) = std::fs::write(self.index_path(), out) {
             eprintln!("riddle: memory prune failed: {e}");
         }
+    }
+
+    /// Forget everything — the "Obliviate" charm. Every remembered page and
+    /// its strokes are erased from disk and from memory; only the diary's
+    /// innate persona (the system prompt) survives. Memory stays enabled, so
+    /// the diary begins gathering new memories again from a blank slate.
+    pub fn clear(&mut self) {
+        let ids: Vec<u64> = self.entries.iter().map(|e| e.id).collect();
+        for id in ids {
+            let _ = std::fs::remove_file(self.strokes_path(id));
+        }
+        self.entries.clear();
+        let _ = std::fs::remove_file(self.index_path());
     }
 
     /// Load the pen strokes of one remembered page.
@@ -407,6 +447,50 @@ mod tests {
         assert!(lines[0].contains("about the rain"));
         assert!(lines[1].contains("about the garden"));
         let _ = std::fs::remove_dir_all(&s.dir);
+    }
+
+    #[test]
+    fn clear_forgets_everything_on_disk_and_in_memory() {
+        let mut s = tmp_store("clear");
+        s.append(1, "the garden", "How quaint.", &vec![vec![(1, 1, 1)]]);
+        s.append(2, "the rain", "It always rains.", &vec![vec![(2, 2, 2)]]);
+        assert_eq!(s.entries.len(), 2);
+        assert!(s.strokes_path(1).exists());
+        assert!(s.index_path().exists());
+
+        s.clear();
+        assert!(s.entries.is_empty());
+        assert!(!s.strokes_path(1).exists());
+        assert!(!s.strokes_path(2).exists());
+        assert!(!s.index_path().exists());
+
+        // A reload from the same dir stays empty; the diary truly forgot.
+        let mut reloaded = MemoryStore {
+            dir: s.dir.clone(),
+            entries: Vec::new(),
+        };
+        reloaded.load();
+        assert!(reloaded.entries.is_empty());
+
+        // Memory still works afterwards — a blank slate, not disabled.
+        s.append(3, "a fresh start", "Go on.", &vec![vec![(3, 3, 3)]]);
+        assert_eq!(s.entries.len(), 1);
+        let _ = std::fs::remove_dir_all(&s.dir);
+    }
+
+    #[test]
+    fn obliviate_charm_recognises_only_the_bare_charm() {
+        assert_eq!(obliviate_charm("Obliviate"), Some(Obliviate::English));
+        assert_eq!(obliviate_charm("  obliviate  "), Some(Obliviate::English));
+        assert_eq!(obliviate_charm("\"OBLIVIATE!\""), Some(Obliviate::English));
+        assert_eq!(obliviate_charm("一忘皆空"), Some(Obliviate::Chinese));
+        assert_eq!(obliviate_charm("『一 忘 皆 空』"), Some(Obliviate::Chinese));
+        assert_eq!(obliviate_charm("一忘皆空。"), Some(Obliviate::Chinese));
+        // Merely talking about it must never wipe the diary.
+        assert_eq!(obliviate_charm("Should I cast Obliviate on you?"), None);
+        assert_eq!(obliviate_charm("我在想一忘皆空这个咒语"), None);
+        assert_eq!(obliviate_charm(""), None);
+        assert_eq!(obliviate_charm("obliviated"), None);
     }
 
     #[test]

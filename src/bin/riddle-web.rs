@@ -1,6 +1,6 @@
 //! Local-first browser edition for HarmonyOS/Android tablets running Termux.
 
-use riddle::memory::{MemoryStore, Strokes};
+use riddle::memory::{obliviate_charm, MemoryStore, Obliviate, Strokes};
 use riddle::oracle::{Event, Oracle, TurnContext};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -322,7 +322,24 @@ fn run_job(job_id: String, png: Vec<u8>, state: Arc<AppState>) {
             }
         }
     }
-    if !failed && !reply.trim().is_empty() {
+    // "Obliviate" / "一忘皆空": the writer casts the memory charm. Wipe every
+    // remembered page (the innate persona in the system prompt is untouched),
+    // do NOT remember this turn, and let the diary say so in the writer's tongue.
+    if let Some(charm) = obliviate_charm(&transcript) {
+        if let Ok(mut guard) = state.memory.lock() {
+            if let Some(store) = guard.as_mut() {
+                store.clear();
+            }
+        }
+        eprintln!("riddle-web: job {job_id} obliviate — memory cleared");
+        let spell = match charm {
+            Obliviate::Chinese => "墨迹褪尽，往昔无痕。这本日记，已一忘皆空。",
+            Obliviate::English => {
+                "The ink recedes, and the pages fall blank. I remember nothing now."
+            }
+        };
+        push_job(&state, &job_id, "ink", spell);
+    } else if !failed && !reply.trim().is_empty() {
         if let Ok(mut guard) = state.memory.lock() {
             if let Some(store) = guard.as_mut() {
                 store.append(id, &transcript, reply.trim(), &Strokes::new());
