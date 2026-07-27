@@ -771,8 +771,17 @@ fn run() -> std::io::Result<()> {
                         disp.update(x, y, w, h, true);
                     }
                     if plan.stroke_i >= plan.strokes.len() && rx.is_none() {
-                        // The turn is complete: the diary remembers it.
-                        if !turn_failed && !turn_reply.is_empty() {
+                        // The turn is complete. "Obliviate" / "一忘皆空" wipes
+                        // every remembered page instead of remembering this one;
+                        // otherwise the diary remembers the turn as usual.
+                        let obliviate = turn_transcript
+                            .as_deref()
+                            .and_then(memory::obliviate_charm)
+                            .is_some();
+                        if let (true, Some(s)) = (obliviate, store.as_mut()) {
+                            s.clear();
+                            eprintln!("riddle: obliviate — memory cleared");
+                        } else if !turn_failed && !turn_reply.is_empty() {
                             if let Some(ref mut s) = store {
                                 s.append(
                                     turn_id,
