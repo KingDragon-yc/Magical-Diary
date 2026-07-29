@@ -1,6 +1,9 @@
 # Magical Diary（魔法日记）
 
-一个适合在鸿蒙 / Android 平板上演示的《哈利·波特》风格互动日记。
+一个适合在鸿蒙 / Android 平板上演示的《哈利·波特》风格互动作品：**魔法日记**与**活点地图**共用同一个入口，首次打开时选择其一。
+
+- 日记：手写对话，Tom Riddle 口吻回复 → [使用说明见下]
+- 活点地图：手写口令开合羊皮纸 → 详见 [marauder/README.md](marauder/README.md)
 
 用手写笔在空白纸面上写字，停笔片刻后，墨迹会被日记“吸收”。日记读取你的文字，以 Tom Riddle 的口吻思考，并用手写体逐笔写出回答。最近的对话会保存在平板本地，因此它还能记得之前写过的内容。
 
@@ -8,6 +11,7 @@
 
 ## 效果与功能
 
+- 首页选择「魔法日记」或「活点地图」
 - 手写笔输入，浏览器支持时会读取压感
 - 停笔约 2.8 秒后自动提交
 - 原始墨迹逐渐模糊、消失
@@ -15,14 +19,15 @@
 - Tom Riddle 风格人格回复
 - Dancing Script 手写体逐笔出现
 - 最近对话保存在平板本地
-- 第一次打开时填写 API Key，之后自动读取
+- 日记只需 Kimi API；地图还需高德 JS Key 与安全密钥
 - 不需要 root，不需要制作 APK
 
 ## 运行条件
 
 - 能运行 Termux 的鸿蒙 / Android 平板
 - 可用的网络连接
-- Kimi 开放平台 API Key
+- Kimi 开放平台 API Key（日记 / 地图都需要）
+- 活点地图另需高德 Web 端 JS API Key + 安全密钥
 - 建议使用支持手写笔 `PointerEvent` 的现代浏览器
 
 ChatGPT Plus、Kimi 网页会员等订阅通常不等同于 API 额度。本项目使用的是 Kimi 开放平台 API Key。
@@ -48,18 +53,20 @@ termux-open-url http://127.0.0.1:9314
 
 浏览器打开后：
 
-1. 填入 Kimi API Key。
-2. 点击 **Bind the secret**。
+1. 选择 **魔法日记** 或 **活点地图**。
+2. 日记：填入 Kimi API Key → **Bind the secret**。  
+   地图：填入 Kimi + 高德 JS Key + 安全密钥 → **Bind the secrets**。
 3. 在纸面上用手写笔写字。
-4. 停笔约 2.8 秒，等待日记回应。
+4. 停笔约 2.8 秒，等待回应（或地图开合）。
 
-API Key 会保存在：
+密钥保存在本机：
 
 ```text
-$HOME/.config/riddle/oracle.env
+$HOME/.config/riddle/oracle.env      # 日记 Kimi
+$HOME/.config/marauder/oracle.env    # 地图 Kimi + 高德
 ```
 
-文件权限会设置为仅 Termux 当前用户可读写。Key 不会保存在网页、本仓库或浏览器 Local Storage 中。
+文件权限会设置为仅 Termux 当前用户可读写。Key 不会写入本仓库。
 
 ## 以后启动
 
@@ -73,10 +80,10 @@ sleep 1
 termux-open-url http://127.0.0.1:9314
 ```
 
-右上角有一个很淡的菱形：
+左上角⌂返回功能选择；右上角淡菱形：
 
 - 轻点：进入或退出全屏
-- 长按约 1.2 秒：重新填写 API Key
+- 长按约 1.2 秒：重新填写当前功能的密钥
 
 ## 更新
 
