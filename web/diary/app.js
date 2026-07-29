@@ -3,6 +3,7 @@
   const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
   const hint = document.querySelector('#hint');
   const blot = document.querySelector('#blot');
+  const obliviate = document.querySelector('#obliviate');
   const fs = document.querySelector('#fullscreen');
   const setup = document.querySelector('#setup');
   const setupForm = document.querySelector('#setup-form');
@@ -43,10 +44,12 @@
     let handedOff = false;
     busy = true; replyCursorY = null; hint.style.opacity = '0'; blot.classList.add('thinking');
     try {
-      await pollJob(job);
+      const result = await pollJob(job);
       sessionStorage.removeItem('riddlePendingJob');
       blot.classList.remove('thinking');
-      settleReply(5000); handedOff = true;
+      if (result.obliviate) await showObliviate();
+      else settleReply(5000);
+      handedOff = true;
     } catch (err) {
       sessionStorage.removeItem('riddlePendingJob');
       console.error(err);
@@ -111,10 +114,11 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const job = (await res.text()).trim();
       sessionStorage.setItem('riddlePendingJob', job);
-      await pollJob(job);
+      const result = await pollJob(job);
       sessionStorage.removeItem('riddlePendingJob');
       blot.classList.remove('thinking');
-      settleReply(Math.min(18000, 4500 + strokes.length * 500));
+      if (result.obliviate) await showObliviate();
+      else settleReply(Math.min(18000, 4500 + strokes.length * 500));
       handedOff = true;
     } catch (e) {
       blot.classList.remove('thinking');
@@ -154,6 +158,7 @@
 
   async function pollJob(job) {
     let seen = 0, finished = false, waited = 0;
+    let forgot = false;
     const queue = [];
     let writing = false;
     const writeNext = async () => {
@@ -169,6 +174,7 @@
       const events = (await res.text()).split('\n').filter(Boolean).map(line => JSON.parse(line));
       for (const ev of events.slice(seen)) {
         if (ev.type === 'ink' || ev.type === 'error') { queue.push(ev.text); writeNext(); }
+        if (ev.type === 'obliviate') forgot = true;
         if (ev.type === 'done') finished = true;
       }
       seen = events.length;
@@ -176,6 +182,23 @@
     }
     if (!finished) throw new Error('The diary took too long to answer.');
     while (writing || queue.length) { writeNext(); await delay(80); }
+    return { obliviate: forgot };
+  }
+
+  async function showObliviate() {
+    busy = true;
+    clearTimeout(replyFadeTimer);
+    replyResting = false;
+    replyCursorY = null;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    canvas.getAnimations().forEach(a => a.cancel());
+    canvas.style.opacity = '1';
+    obliviate.classList.remove('show');
+    void obliviate.offsetWidth;
+    obliviate.classList.add('show');
+    await delay(1900);
+    obliviate.classList.remove('show');
+    resetPage();
   }
 
   function drinkInk() {

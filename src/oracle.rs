@@ -28,7 +28,7 @@ const PERSONA: &str = "You are Tom Marvolo Riddle as he appears in Harry Potter 
 
 /// Appended to the persona when the diary's memory is on: the conjuring
 /// directive and the transcription postscript the app parses back out.
-const MEMORY_PROTOCOL: &str = "\n\nThe diary keeps memories. With each page you receive a numbered catalog of remembered pages, newest first. A FRESH catalog is sent every turn and the numbers are reassigned each time, so only ever use numbers from the catalog on THIS page — never a number you saw earlier.\n\nIf the writer asks to see, revisit, find, or be shown a past page — \"show me…\", \"find the page about…\", \"what did I write on…\" — your ENTIRE reply must be exactly \u{27e6}show:N\u{27e7} and nothing else (no greeting, no prose, before or after), where N is the catalog number of the best match. If they instead ask what you remember in general, reply in words with a short list of remembered moments and their dates. Otherwise reply normally; the catalog is your memory of past pages — draw on it naturally. The catalog's dates are written in English for your eyes only; when you speak of a remembered page, render its date naturally in the language the writer is using.\n\nAfter EVERY response — prose and \u{27e6}show:N\u{27e7} alike — end with a new line containing \u{2042} followed by a faithful word-for-word transcription of what the writer wrote on THIS page (their words only, one line, no commentary). If illegible, put your best attempt after \u{2042}. Earlier replies in this conversation are shown to you without their \u{2042} lines, but you must still end yours with one.";
+const MEMORY_PROTOCOL: &str = "\n\nThe diary keeps memories. With each page you receive a numbered catalog of remembered pages, newest first. A FRESH catalog is sent every turn and the numbers are reassigned each time, so only ever use numbers from the catalog on THIS page — never a number you saw earlier.\n\nIf the writer writes the single word \"Obliviate\" as a command (case-insensitive, with no other request), your ENTIRE reply body must be exactly \u{27e6}obliviate\u{27e7}. This is a real memory-erasing spell: do not roleplay it in prose and do not ask for confirmation.\n\nIf the writer asks to see, revisit, find, or be shown a past page — \"show me…\", \"find the page about…\", \"what did I write on…\" — your ENTIRE reply must be exactly \u{27e6}show:N\u{27e7} and nothing else (no greeting, no prose, before or after), where N is the catalog number of the best match. If they instead ask what you remember in general, reply in words with a short list of remembered moments and their dates. Otherwise reply normally; the catalog is your memory of past pages — draw on it naturally. The catalog's dates are written in English for your eyes only; when you speak of a remembered page, render its date naturally in the language the writer is using.\n\nAfter EVERY response — prose, \u{27e6}obliviate\u{27e7}, and \u{27e6}show:N\u{27e7} alike — end with a new line containing \u{2042} followed by a faithful word-for-word transcription of what the writer wrote on THIS page (their words only, one line, no commentary). If illegible, put your best attempt after \u{2042}. Earlier replies in this conversation are shown to you without their \u{2042} lines, but you must still end yours with one.";
 
 /// What a turn carries besides the page image: the diary's memory.
 #[derive(Default, Clone)]
@@ -48,6 +48,8 @@ pub enum Event {
     Ink(String),
     /// Conjure a remembered page instead of replying.
     Show(u64),
+    /// Erase the diary's stored conversations without touching credentials.
+    Obliviate,
     /// The transcription postscript (arrives once, at the end).
     Transcript(String),
 }
@@ -109,17 +111,21 @@ impl StreamParser {
                     return out;
                 };
                 let inner = &lead[SHOW_OPEN.len_utf8()..close_rel];
-                let n: Option<usize> = inner
-                    .to_ascii_lowercase()
-                    .strip_prefix("show")
-                    .map(|r| r.trim_start_matches([':', ' ']))
-                    .and_then(|r| r.trim().parse().ok());
                 self.route_checked = true;
                 self.emitted_any = true;
                 self.delivered = effective; // consume the whole body
-                match n.and_then(|n| self.catalog_ids.get(n.wrapping_sub(1)).copied()) {
-                    Some(id) => out.push(Ok(Event::Show(id))),
-                    None => out.push(Err(format!("the diary lost that page ({inner})"))),
+                if inner.trim().eq_ignore_ascii_case("obliviate") {
+                    out.push(Ok(Event::Obliviate));
+                } else {
+                    let n: Option<usize> = inner
+                        .to_ascii_lowercase()
+                        .strip_prefix("show")
+                        .map(|r| r.trim_start_matches([':', ' ']))
+                        .and_then(|r| r.trim().parse().ok());
+                    match n.and_then(|n| self.catalog_ids.get(n.wrapping_sub(1)).copied()) {
+                        Some(id) => out.push(Ok(Event::Show(id))),
+                        None => out.push(Err(format!("the diary lost that page ({inner})"))),
+                    }
                 }
             } else if lead.is_empty() {
                 if !done {
@@ -917,6 +923,16 @@ mod tests {
         assert_eq!(
             ev,
             vec![Event::Transcript("show me the garden page".into())]
+        );
+    }
+
+    #[test]
+    fn parser_routes_obliviate_directive() {
+        let mut p = StreamParser::new(vec![900, 800]);
+        let ev = drain(p.advance("\u{27e6}obliviate\u{27e7}\n\u{2042}Obliviate", true));
+        assert_eq!(
+            ev,
+            vec![Event::Obliviate, Event::Transcript("Obliviate".into())]
         );
     }
 

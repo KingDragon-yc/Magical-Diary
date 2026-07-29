@@ -1,12 +1,14 @@
-//! Marauder's Map passphrase recognition — read handwriting, match the oath.
+//! Marauder's Map passphrase recognition — transcribe handwriting, then fuzzily
+//! match it against one of two spells.
 
 use std::io::Read;
 
 const TRANSCRIBE_PROMPT: &str = concat!(
-    "You are reading handwriting on aged parchment. ",
-    "Transcribe every written character exactly as written. ",
-    "Reply with ONLY the transcription on one line — no quotes, no commentary. ",
-    "If the ink is illegible, reply with exactly: ILLEGIBLE"
+    "You are an expert at reading messy handwriting on aged parchment. ",
+    "Transcribe the writer's best-intended letters or Chinese characters, even when ",
+    "some strokes are ugly, joined, faint, or ambiguous. Use context to make a best guess. ",
+    "Reply with ONLY the transcription on one line, without quotes, labels, correction, ",
+    "classification, or commentary. If there is truly no readable writing, reply ILLEGIBLE."
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +48,29 @@ impl Action {
 pub fn normalize(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
-        if c.is_whitespace() || matches!(c, ',' | '.' | '!' | '?' | '，' | '。' | '！' | '？' | '"' | '\'' | '“' | '”' | '‘' | '’' | '…' | ':' | '：' | ';' | '；') {
+        if c.is_whitespace()
+            || matches!(
+                c,
+                ',' | '.'
+                    | '!'
+                    | '?'
+                    | '，'
+                    | '。'
+                    | '！'
+                    | '？'
+                    | '"'
+                    | '\''
+                    | '“'
+                    | '”'
+                    | '‘'
+                    | '’'
+                    | '…'
+                    | ':'
+                    | '：'
+                    | ';'
+                    | '；'
+            )
+        {
             continue;
         }
         out.extend(c.to_lowercase());
@@ -54,11 +78,47 @@ pub fn normalize(s: &str) -> String {
     out
 }
 
-fn contains_norm(hay: &str, needle: &str) -> bool {
-    hay.contains(needle)
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    let mut current = vec![0; b.len() + 1];
+    for (i, ac) in a.iter().enumerate() {
+        current[0] = i + 1;
+        for (j, bc) in b.iter().enumerate() {
+            let substitution = previous[j] + usize::from(ac != bc);
+            current[j + 1] = (current[j] + 1).min(previous[j + 1] + 1).min(substitution);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[b.len()]
+}
+
+/// Accept a recognizably similar phrase while requiring roughly the same
+/// character count. This forgives ugly OCR without turning a short hint such
+/// as "no good" into a valid oath.
+fn fuzzy_matches(actual: &str, expected: &str) -> bool {
+    if actual == expected || actual.contains(expected) {
+        return true;
+    }
+    let actual_len = actual.chars().count();
+    let expected_len = expected.chars().count();
+    if actual_len == 0 || expected_len == 0 {
+        return false;
+    }
+    let shorter = actual_len.min(expected_len) as f32;
+    let longer = actual_len.max(expected_len) as f32;
+    if shorter / longer < 0.68 {
+        return false;
+    }
+    let similarity = 1.0 - edit_distance(actual, expected) as f32 / longer;
+    similarity >= 0.70
 }
 
 /// Match English / Chinese Marauder's Map passphrases against an OCR transcript.
+///
+/// A valid phrase only works in the state where it is expected. Writing the opening
+/// oath on an already-open map (or the closing phrase on a sealed map) is an error.
 pub fn match_incantation(transcript: &str, expect: Expect) -> Action {
     let n = normalize(transcript);
     if n.is_empty() || n == "illegible" {
@@ -72,30 +132,24 @@ pub fn match_incantation(transcript: &str, expect: Expect) -> Action {
     let close_zh = "恶作剧完成";
     let close_zh_alt = "恶作剧结束";
 
-    let looks_open = contains_norm(&n, open_en)
-        || contains_norm(&n, &normalize(open_zh))
-        || contains_norm(&n, &normalize(open_zh_alt))
-        || (contains_norm(&n, "solemnly") && contains_norm(&n, "nogood"))
-        || (contains_norm(&n, "庄严发誓") && contains_norm(&n, "不干好事"));
+    let looks_open = fuzzy_matches(&n, open_en)
+        || fuzzy_matches(&n, &normalize(open_zh))
+        || fuzzy_matches(&n, &normalize(open_zh_alt));
 
-    let looks_close = contains_norm(&n, close_en)
-        || contains_norm(&n, &normalize(close_zh))
-        || contains_norm(&n, &normalize(close_zh_alt))
-        || (contains_norm(&n, "mischief") && contains_norm(&n, "managed"))
-        || contains_norm(&n, "恶作剧");
+    let looks_close = fuzzy_matches(&n, close_en)
+        || fuzzy_matches(&n, &normalize(close_zh))
+        || fuzzy_matches(&n, &normalize(close_zh_alt));
 
-    match expect {
-        Expect::Open if looks_open => Action::Open,
-        Expect::Close if looks_close => Action::Close,
-        // If the writer used the other phrase, still report it so the UI can hint.
-        _ if looks_open => Action::Open,
-        _ if looks_close => Action::Close,
+    match (expect, looks_open, looks_close) {
+        (Expect::Open, true, _) => Action::Open,
+        (Expect::Close, _, true) => Action::Close,
         _ => Action::None,
     }
 }
 
-/// Call a vision-capable OpenAI-compatible chat endpoint and return the transcript.
-pub fn transcribe_png(png: &[u8]) -> Result<String, String> {
+/// Ask a vision-capable OpenAI-compatible endpoint for its best transcription,
+/// then apply the deterministic fuzzy matcher above.
+pub fn classify_png(png: &[u8], expect: Expect) -> Result<Action, String> {
     let key = std::env::var("RIDDLE_OPENAI_KEY")
         .or_else(|_| std::env::var("MARAUDER_OPENAI_KEY"))
         .map_err(|_| "API key not set".to_string())?;
@@ -128,7 +182,7 @@ pub fn transcribe_png(png: &[u8]) -> Result<String, String> {
         json_quote(&model),
         thinking_field,
         json_quote(TRANSCRIBE_PROMPT),
-        json_quote("Transcribe the handwriting on this parchment page."),
+        json_quote("Transcribe the handwriting as faithfully as possible."),
         img,
     );
 
@@ -149,7 +203,13 @@ pub fn transcribe_png(png: &[u8]) -> Result<String, String> {
         .read_to_string(&mut text)
         .map_err(|e| format!("read body: {e}"))?;
 
-    extract_content(&text).ok_or_else(|| format!("unexpected response: {}", text.chars().take(240).collect::<String>()))
+    let transcript = extract_content(&text).ok_or_else(|| {
+        format!(
+            "unexpected response: {}",
+            text.chars().take(240).collect::<String>()
+        )
+    })?;
+    Ok(match_incantation(&transcript, expect))
 }
 
 fn extract_content(json: &str) -> Option<String> {
@@ -270,8 +330,38 @@ mod tests {
 
     #[test]
     fn rejects_unrelated() {
+        assert_eq!(match_incantation("hello diary", Expect::Open), Action::None);
+    }
+
+    #[test]
+    fn accepts_messy_but_mostly_matching_letters() {
         assert_eq!(
-            match_incantation("hello diary", Expect::Open),
+            match_incantation("I solernnly swcar that I am up to no goad", Expect::Open),
+            Action::Open
+        );
+        assert_eq!(
+            match_incantation("Mischif managd", Expect::Close),
+            Action::Close
+        );
+    }
+
+    #[test]
+    fn rejects_short_fragments_even_when_words_overlap() {
+        assert_eq!(
+            match_incantation("solemnly no good", Expect::Open),
+            Action::None
+        );
+        assert_eq!(match_incantation("managed", Expect::Close), Action::None);
+    }
+
+    #[test]
+    fn rejects_valid_spell_in_wrong_state() {
+        assert_eq!(
+            match_incantation("Mischief managed", Expect::Open),
+            Action::None
+        );
+        assert_eq!(
+            match_incantation("I solemnly swear that I am up to no good", Expect::Close),
             Action::None
         );
     }

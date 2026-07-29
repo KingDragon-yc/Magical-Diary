@@ -12,7 +12,7 @@
     <div class="grain" aria-hidden="true"></div>
     <p class="mark">Magical Works</p>
     <h1>Which parchment<br>shall awaken?</h1>
-    <p class="lede">日记与活点地图各自独立。选一页，再写入它需要的密钥。</p>
+    <p class="lede">只在第一次唤醒时保存密钥，此后直接选择一张羊皮纸。</p>
     <nav class="choices" aria-label="功能选择">
       <a class="choice" href="/diary/">
         <span class="choice-mark">T. M. R.</span>
@@ -24,9 +24,27 @@
         <span class="choice-mark">M. M.</span>
         <span class="choice-title">活点地图</span>
         <span class="choice-sub">Marauder's Map</span>
-        <span class="choice-need">需要 Kimi + 高德 Key</span>
+        <span class="choice-need">内置校园图 · 需要 Kimi API</span>
       </a>
     </nav>
+    <button id="logout" type="button" hidden>Log out</button>
+
+    <section id="first-run" role="dialog" aria-modal="true" aria-labelledby="first-run-title" hidden>
+      <form id="first-run-form">
+        <div class="setup-mark">M · W</div>
+        <h2 id="first-run-title">Bind the secrets</h2>
+        <p>密钥只保存在这台设备。日记和地图将共用 Kimi，校园图无需地图 Key。</p>
+
+        <div id="kimi-field" class="secret-field">
+          <label for="kimi-key">Kimi API Key</label>
+          <input id="kimi-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…" minlength="12">
+          <span class="saved">已保存</span>
+        </div>
+        <div id="first-run-error" role="alert"></div>
+        <button id="save-secrets" type="submit">Keep these secrets</button>
+      </form>
+    </section>
   </main>
+  <script src="/gate.js"></script>
 </body>
 </html>

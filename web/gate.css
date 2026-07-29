@@ -1,5 +1,5 @@
 @font-face { font-family: GateScript; src: url('/DancingScript.ttf') format('truetype'); font-display: block; }
-@font-face { font-family: GateCJK; src: url('/ChenYuluoyan-2.0-Thin.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: GateCJK; src: url('/ZhiMangXing-Regular.ttf') format('truetype'); font-display: block; }
 
 :root {
   color-scheme: light;
@@ -118,6 +118,113 @@ h1 {
   color: rgba(42, 36, 24, 0.42);
 }
 
+#logout {
+  position: absolute;
+  z-index: 3;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 1px solid rgba(45, 35, 19, 0.24);
+  background: transparent;
+  color: rgba(45, 35, 19, 0.35);
+  font: 15px Georgia, serif;
+}
+#logout:hover, #logout:focus-visible { color: rgba(45, 35, 19, 0.72); outline: none; }
+
+#first-run {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(29, 20, 11, 0.52);
+  backdrop-filter: blur(6px);
+}
+#first-run[hidden] { display: none; }
+#first-run form {
+  width: min(460px, 94vw);
+  max-height: min(92vh, 760px);
+  overflow: auto;
+  padding: 36px 38px 32px;
+  color: #332b1d;
+  background:
+    radial-gradient(ellipse at 25% 0, rgba(255,255,255,.24), transparent 44%),
+    #cab996;
+  border: 1px solid rgba(67, 48, 20, 0.38);
+  box-shadow: 0 20px 75px rgba(20, 12, 5, 0.54), inset 0 0 55px rgba(72, 52, 20, 0.11);
+}
+.setup-mark {
+  text-align: center;
+  font: 17px Georgia, serif;
+  letter-spacing: .42em;
+  text-indent: .42em;
+  opacity: .42;
+}
+#first-run h2 {
+  margin: 10px 0 4px;
+  text-align: center;
+  font: 46px/1 GateScript, cursive;
+  font-weight: 400;
+}
+#first-run form > p {
+  margin: 0 0 22px;
+  text-align: center;
+  font: 17px/1.35 GateCJK, serif;
+  opacity: .66;
+}
+.secret-field {
+  position: relative;
+  margin-top: 14px;
+}
+.secret-field label {
+  display: block;
+  margin-bottom: 6px;
+  font: 12px Georgia, serif;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+  opacity: .62;
+}
+.secret-field input {
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-bottom: 1px solid rgba(45,35,19,.5);
+  outline: 0;
+  background: rgba(255,255,255,.16);
+  color: #282116;
+  font: 16px ui-monospace, monospace;
+}
+.secret-field input:focus { background: rgba(255,255,255,.3); }
+.secret-field .saved {
+  display: none;
+  min-height: 40px;
+  align-items: center;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(45,35,19,.22);
+  color: rgba(42,36,24,.48);
+  font: 17px GateCJK, serif;
+}
+.secret-field.is-saved input { display: none; }
+.secret-field.is-saved .saved { display: flex; }
+#first-run-error {
+  min-height: 18px;
+  margin-top: 8px;
+  color: #783b2d;
+  font: 13px Georgia, serif;
+}
+#save-secrets {
+  display: block;
+  margin: 22px auto 0;
+  padding: 9px 20px;
+  border: 1px solid rgba(45,35,19,.5);
+  background: transparent;
+  color: #332b1d;
+  font: 23px GateScript, cursive;
+}
+#save-secrets:disabled, #logout:disabled { opacity: .4; }
+
 @keyframes gate-in {
   from { opacity: 0; filter: blur(2px); }
   to { opacity: 1; filter: blur(0); }
@@ -132,6 +239,8 @@ h1 {
     gap: 18px;
   }
   .choice-title { font-size: 32px; }
+  #first-run form { padding: 30px 26px 27px; }
+  #first-run h2 { font-size: 39px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

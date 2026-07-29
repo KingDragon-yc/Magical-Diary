@@ -176,6 +176,26 @@ impl MemoryStore {
         self.entries.iter().find(|e| e.id == id)
     }
 
+    /// Erase every remembered page while leaving API configuration untouched.
+    pub fn clear(&mut self) -> std::io::Result<()> {
+        if let Ok(files) = std::fs::read_dir(&self.dir) {
+            for file in files.flatten() {
+                let path = file.path();
+                let is_memory_file = path.file_name().is_some_and(|name| name == "index.tsv")
+                    || path.extension().is_some_and(|ext| ext == "strokes");
+                if is_memory_file {
+                    match std::fs::remove_file(&path) {
+                        Ok(()) => {}
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+        }
+        self.entries.clear();
+        Ok(())
+    }
+
     /// The last `n` turns as (transcript, reply) pairs, oldest first — the
     /// conversational memory that rides along with each request.
     pub fn recent_dialogue(&self, n: usize) -> Vec<(String, String)> {
@@ -415,5 +435,20 @@ mod tests {
         let s = spoken_date(1783467000);
         assert!(s.contains("of July"), "{s}");
         assert!(s.contains("6th") || s.contains("7th"), "{s}");
+    }
+
+    #[test]
+    fn obliviate_clears_entries_and_files() {
+        let mut store = tmp_store("obliviate");
+        store.append(101, "a secret", "kept", &vec![vec![(1, 2, 3)]]);
+        assert_eq!(store.entries.len(), 1);
+        assert!(store.index_path().exists());
+        assert!(store.strokes_path(101).exists());
+
+        store.clear().unwrap();
+
+        assert!(store.entries.is_empty());
+        assert!(!store.index_path().exists());
+        assert!(!store.strokes_path(101).exists());
     }
 }

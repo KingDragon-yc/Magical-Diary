@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const GATE: &[u8] = include_bytes!("../../web/index.html");
 const GATE_CSS: &[u8] = include_bytes!("../../web/gate.css");
+const GATE_JS: &[u8] = include_bytes!("../../web/gate.js");
 const DIARY_HTML: &[u8] = include_bytes!("../../web/diary/index.html");
 const DIARY_JS: &[u8] = include_bytes!("../../web/diary/app.js");
 const DIARY_CSS: &[u8] = include_bytes!("../../web/diary/style.css");
@@ -21,7 +22,7 @@ const MAP_HTML: &[u8] = include_bytes!("../../web/map/index.html");
 const MAP_JS: &[u8] = include_bytes!("../../web/map/app.js");
 const MAP_CSS: &[u8] = include_bytes!("../../web/map/style.css");
 const FONT: &[u8] = include_bytes!("../../fonts/DancingScript.ttf");
-const CJK_FONT: &[u8] = include_bytes!("../../fonts/ChenYuluoyan-2.0-Thin.ttf");
+const CJK_FONT: &[u8] = include_bytes!("../../fonts/ZhiMangXing-Regular.ttf");
 
 struct Job {
     events: Vec<(String, String)>,
@@ -82,6 +83,7 @@ fn handle(mut stream: TcpStream, state: Arc<AppState>) -> std::io::Result<()> {
     let path = target.split('?').next().unwrap_or("/");
     let mut content_len = 0usize;
     let mut setup_header = false;
+    let mut logout_header = false;
     let mut expect = Expect::Open;
     loop {
         let mut line = String::new();
@@ -96,6 +98,9 @@ fn handle(mut stream: TcpStream, state: Arc<AppState>) -> std::io::Result<()> {
         if lower.starts_with("x-riddle-setup: 1") || lower.starts_with("x-marauder-setup: 1") {
             setup_header = true;
         }
+        if lower.starts_with("x-riddle-logout: 1") {
+            logout_header = true;
+        }
         if let Some(v) = lower.strip_prefix("x-marauder-expect:") {
             if let Some(parsed) = Expect::parse(v.trim()) {
                 expect = parsed;
@@ -108,6 +113,7 @@ fn handle(mut stream: TcpStream, state: Arc<AppState>) -> std::io::Result<()> {
             asset(&mut stream, "text/html; charset=utf-8", GATE)
         }
         ("GET", "/gate.css") => asset(&mut stream, "text/css; charset=utf-8", GATE_CSS),
+        ("GET", "/gate.js") => asset(&mut stream, "text/javascript; charset=utf-8", GATE_JS),
         ("GET", "/diary") => redirect(&mut stream, "/diary/"),
         ("GET", "/diary/") | ("GET", "/diary/index.html") => {
             asset(&mut stream, "text/html; charset=utf-8", DIARY_HTML)
@@ -121,12 +127,15 @@ fn handle(mut stream: TcpStream, state: Arc<AppState>) -> std::io::Result<()> {
         ("GET", "/map/app.js") => asset(&mut stream, "text/javascript; charset=utf-8", MAP_JS),
         ("GET", "/map/style.css") => asset(&mut stream, "text/css; charset=utf-8", MAP_CSS),
         ("GET", "/DancingScript.ttf") => asset(&mut stream, "font/ttf", FONT),
-        ("GET", "/ChenYuluoyan-2.0-Thin.ttf") => asset(&mut stream, "font/ttf", CJK_FONT),
-        ("GET", "/api/health") => {
-            asset(&mut stream, "application/json", br#"{"ok":true,"gate":true}"#)
-        }
+        ("GET", "/ZhiMangXing-Regular.ttf") => asset(&mut stream, "font/ttf", CJK_FONT),
+        ("GET", "/api/health") => asset(
+            &mut stream,
+            "application/json",
+            br#"{"ok":true,"gate":true}"#,
+        ),
         ("GET", "/api/diary/config") | ("GET", "/api/config") => diary_config_status(&mut stream),
         ("GET", "/api/map/config") => map_config_status(&mut stream),
+        ("GET", "/api/setup") => setup_status(&mut stream),
         ("GET", p) if p.starts_with("/api/diary/job/") => {
             poll_job(&mut stream, p.trim_start_matches("/api/diary/job/"), &state)
         }
@@ -145,6 +154,12 @@ fn handle(mut stream: TcpStream, state: Arc<AppState>) -> std::io::Result<()> {
             reader.read_exact(&mut body)?;
             save_map_config(&mut stream, &body)
         }
+        ("POST", "/api/setup") if setup_header && content_len > 0 && content_len <= 8192 => {
+            let mut body = vec![0u8; content_len];
+            reader.read_exact(&mut body)?;
+            save_map_config(&mut stream, &body)
+        }
+        ("POST", "/api/logout") if logout_header => logout(&mut stream),
         ("POST", "/api/diary/ask") | ("POST", "/api/ask")
             if content_len > 0 && content_len <= 8 * 1024 * 1024 =>
         {
@@ -195,24 +210,29 @@ fn diary_config_status(stream: &mut TcpStream) -> std::io::Result<()> {
 
 fn map_config_status(stream: &mut TcpStream) -> std::io::Result<()> {
     let mock = map_mock();
-    let ready = mock || (kimi_ready() && amap_ready());
-    let mut body = format!(
+    let ready = mock || kimi_ready();
+    let body = format!(
         "{{\"ready\":{},\"mock\":{},\"kimi\":{},\"amap\":{}}}",
         if ready { "true" } else { "false" },
         if mock { "true" } else { "false" },
         if kimi_ready() { "true" } else { "false" },
         if amap_ready() { "true" } else { "false" }
     );
-    if ready && !mock && amap_ready() {
-        let key = std::env::var("AMAP_JS_KEY").unwrap_or_default();
-        let sec = std::env::var("AMAP_SECURITY_CODE").unwrap_or_default();
-        body.pop(); // remove closing }
-        body.push_str(&format!(
-            ",\"amapKey\":{},\"amapSecurity\":{}}}",
-            quote(key.trim()),
-            quote(sec.trim())
-        ));
-    }
+    asset(stream, "application/json; charset=utf-8", body.as_bytes())
+}
+
+fn setup_status(stream: &mut TcpStream) -> std::io::Result<()> {
+    let kimi = kimi_ready();
+    let amap = amap_ready();
+    let mock = map_mock();
+    let body = format!(
+        "{{\"ready\":{},\"configured\":{},\"kimi\":{},\"amap\":{},\"mock\":{}}}",
+        if mock || kimi { "true" } else { "false" },
+        if kimi || amap { "true" } else { "false" },
+        if kimi { "true" } else { "false" },
+        if amap { "true" } else { "false" },
+        if mock { "true" } else { "false" },
+    );
     asset(stream, "application/json; charset=utf-8", body.as_bytes())
 }
 
@@ -252,9 +272,18 @@ fn save_diary_config(stream: &mut TcpStream, body: &[u8]) -> std::io::Result<()>
 
 fn save_map_config(stream: &mut TcpStream, body: &[u8]) -> std::io::Result<()> {
     let text = String::from_utf8_lossy(body);
-    let kimi = json_str_field(&text, "kimi").unwrap_or_default();
-    let amap_key = json_str_field(&text, "amapKey").unwrap_or_default();
-    let amap_security = json_str_field(&text, "amapSecurity").unwrap_or_default();
+    let kimi = json_str_field(&text, "kimi")
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| std::env::var("RIDDLE_OPENAI_KEY").ok())
+        .unwrap_or_default();
+    let amap_key = json_str_field(&text, "amapKey")
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| std::env::var("AMAP_JS_KEY").ok())
+        .unwrap_or_default();
+    let amap_security = json_str_field(&text, "amapSecurity")
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| std::env::var("AMAP_SECURITY_CODE").ok())
+        .unwrap_or_default();
     let kimi = kimi.trim().to_string();
     let amap_key = amap_key.trim().to_string();
     let amap_security = amap_security.trim().to_string();
@@ -267,11 +296,13 @@ fn save_map_config(stream: &mut TcpStream, body: &[u8]) -> std::io::Result<()> {
             br#"{"ok":false,"error":"invalid Kimi API key"}"#,
         );
     }
-    if amap_key.len() < 8
-        || amap_security.len() < 8
-        || amap_key.contains(['\r', '\n', '\0', '=', ' '])
-        || amap_security.contains(['\r', '\n', '\0', '=', ' '])
-    {
+    let amap_supplied = !amap_key.is_empty() || !amap_security.is_empty();
+    let amap_invalid = amap_supplied
+        && (amap_key.len() < 8
+            || amap_security.len() < 8
+            || amap_key.contains(['\r', '\n', '\0', '=', ' '])
+            || amap_security.contains(['\r', '\n', '\0', '=', ' ']));
+    if amap_invalid {
         return response(
             stream,
             "400 Bad Request",
@@ -284,14 +315,59 @@ fn save_map_config(stream: &mut TcpStream, body: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let contents = format!(
-        "# Saved by riddle-web map setup.\nRIDDLE_OPENAI_KEY={kimi}\nRIDDLE_OPENAI_BASE=https://api.moonshot.cn/v1\nRIDDLE_OPENAI_MODEL=kimi-k2.6\nRIDDLE_OPENAI_MAX_TOKENS=120\nRIDDLE_OPENAI_THINKING=disabled\nAMAP_JS_KEY={amap_key}\nAMAP_SECURITY_CODE={amap_security}\n"
+    let mut contents = format!(
+        "# Saved by riddle-web map setup.\nRIDDLE_OPENAI_KEY={kimi}\nRIDDLE_OPENAI_BASE=https://api.moonshot.cn/v1\nRIDDLE_OPENAI_MODEL=kimi-k2.6\nRIDDLE_OPENAI_MAX_TOKENS=800\nRIDDLE_OPENAI_THINKING=disabled\n"
     );
+    if amap_supplied {
+        contents.push_str(&format!(
+            "AMAP_JS_KEY={amap_key}\nAMAP_SECURITY_CODE={amap_security}\n"
+        ));
+    }
     std::fs::write(&path, contents)?;
     harden_file(&path)?;
-    apply_kimi_env(&kimi, 120);
-    std::env::set_var("AMAP_JS_KEY", &amap_key);
-    std::env::set_var("AMAP_SECURITY_CODE", &amap_security);
+    // Keep a second Kimi-only copy so the diary remains configured even if
+    // the map's settings are later reorganized.
+    let diary_path = diary_config_path();
+    if let Some(parent) = diary_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let diary_contents = format!(
+        "# Saved by riddle-web shared setup.\nRIDDLE_OPENAI_KEY={kimi}\nRIDDLE_OPENAI_BASE=https://api.moonshot.cn/v1\nRIDDLE_OPENAI_MODEL=kimi-k2.6\nRIDDLE_OPENAI_MAX_TOKENS=800\nRIDDLE_OPENAI_THINKING=disabled\n"
+    );
+    std::fs::write(&diary_path, diary_contents)?;
+    harden_file(&diary_path)?;
+    apply_kimi_env(&kimi, 800);
+    if amap_supplied {
+        std::env::set_var("AMAP_JS_KEY", &amap_key);
+        std::env::set_var("AMAP_SECURITY_CODE", &amap_security);
+    }
+    response(stream, "200 OK", "application/json", br#"{"ok":true}"#)
+}
+
+fn logout(stream: &mut TcpStream) -> std::io::Result<()> {
+    for path in [diary_config_path(), map_config_path()] {
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                eprintln!("riddle-web: could not remove {}: {e}", path.display());
+                return response(
+                    stream,
+                    "500 Internal Server Error",
+                    "application/json",
+                    br#"{"ok":false,"error":"could not remove saved keys"}"#,
+                );
+            }
+        }
+    }
+    for key in [
+        "RIDDLE_OPENAI_KEY",
+        "MARAUDER_OPENAI_KEY",
+        "AMAP_JS_KEY",
+        "AMAP_SECURITY_CODE",
+    ] {
+        std::env::remove_var(key);
+    }
     response(stream, "200 OK", "application/json", br#"{"ok":true}"#)
 }
 
@@ -324,14 +400,15 @@ fn map_incantation(stream: &mut TcpStream, png: &[u8], expect: Expect) -> std::i
     );
 
     if map_mock() {
-        let action = match expect {
-            Expect::Open => Action::Open,
-            Expect::Close => Action::Close,
-        };
+        let transcript =
+            std::env::var("MARAUDER_MOCK_TRANSCRIPT").unwrap_or_else(|_| "(illegible)".to_string());
+        let action = marauder::match_incantation(&transcript, expect);
+        let matched = !matches!(action, Action::None);
         let body = format!(
-            "{{\"matched\":true,\"action\":{},\"transcript\":{},\"mock\":true}}",
+            "{{\"matched\":{},\"action\":{},\"transcript\":{},\"mock\":true}}",
+            if matched { "true" } else { "false" },
             quote(action.as_str()),
-            quote("(mock parchment)")
+            quote(&transcript)
         );
         return response(
             stream,
@@ -350,10 +427,10 @@ fn map_incantation(stream: &mut TcpStream, png: &[u8], expect: Expect) -> std::i
         );
     }
 
-    let transcript = match marauder::transcribe_png(png) {
-        Ok(t) => t,
+    let action = match marauder::classify_png(png, expect) {
+        Ok(action) => action,
         Err(e) => {
-            eprintln!("riddle-web: map transcribe failed: {e}");
+            eprintln!("riddle-web: map classification failed: {e}");
             let body = format!(
                 "{{\"matched\":false,\"action\":\"none\",\"error\":{}}}",
                 quote(&e)
@@ -367,16 +444,11 @@ fn map_incantation(stream: &mut TcpStream, png: &[u8], expect: Expect) -> std::i
         }
     };
 
-    let action = marauder::match_incantation(&transcript, expect);
-    let matched = matches!(
-        (expect, action),
-        (Expect::Open, Action::Open) | (Expect::Close, Action::Close)
-    );
+    let matched = !matches!(action, Action::None);
     let body = format!(
-        "{{\"matched\":{},\"action\":{},\"transcript\":{}}}",
+        "{{\"matched\":{},\"action\":{}}}",
         if matched { "true" } else { "false" },
-        quote(action.as_str()),
-        quote(&transcript)
+        quote(action.as_str())
     );
     response(
         stream,
@@ -468,6 +540,25 @@ fn push_job(state: &Arc<AppState>, job_id: &str, kind: &str, text: &str) {
 fn run_job(job_id: String, png: Vec<u8>, state: Arc<AppState>) {
     if diary_mock() {
         let _ = png;
+        if matches!(std::env::var("RIDDLE_MOCK_OBLIVIATE").as_deref(), Ok("1")) {
+            if let Ok(mut guard) = state.memory.lock() {
+                if let Some(store) = guard.as_mut() {
+                    if let Err(e) = store.clear() {
+                        push_job(
+                            &state,
+                            &job_id,
+                            "error",
+                            &format!("The diary resisted the spell: {e}"),
+                        );
+                        push_job(&state, &job_id, "done", "");
+                        return;
+                    }
+                }
+            }
+            push_job(&state, &job_id, "obliviate", "Memory erased");
+            push_job(&state, &job_id, "done", "");
+            return;
+        }
         std::thread::sleep(Duration::from_millis(700));
         push_job(
             &state,
@@ -523,6 +614,7 @@ fn run_job(job_id: String, png: Vec<u8>, state: Arc<AppState>) {
     let mut reply = String::new();
     let mut transcript = String::new();
     let mut failed = false;
+    let mut obliviated = false;
     for item in rx {
         match item {
             Ok(Event::Ink(text)) => {
@@ -533,6 +625,32 @@ fn run_job(job_id: String, png: Vec<u8>, state: Arc<AppState>) {
                 push_job(&state, &job_id, "ink", &text);
             }
             Ok(Event::Transcript(text)) => transcript = text,
+            Ok(Event::Obliviate) => {
+                obliviated = true;
+                let cleared = state
+                    .memory
+                    .lock()
+                    .map_err(|_| "memory lock poisoned".to_string())
+                    .and_then(|mut memory| {
+                        if let Some(store) = memory.as_mut() {
+                            store.clear().map_err(|e| e.to_string())
+                        } else {
+                            Ok(())
+                        }
+                    });
+                match cleared {
+                    Ok(()) => push_job(&state, &job_id, "obliviate", "Memory erased"),
+                    Err(e) => {
+                        failed = true;
+                        push_job(
+                            &state,
+                            &job_id,
+                            "error",
+                            &format!("The diary resisted the spell: {e}"),
+                        );
+                    }
+                }
+            }
             Ok(Event::Show(id)) => {
                 let recalled = state
                     .memory
@@ -559,7 +677,7 @@ fn run_job(job_id: String, png: Vec<u8>, state: Arc<AppState>) {
             }
         }
     }
-    if !failed && !reply.trim().is_empty() {
+    if !failed && !obliviated && !reply.trim().is_empty() {
         if let Ok(mut guard) = state.memory.lock() {
             if let Some(store) = guard.as_mut() {
                 store.append(id, &transcript, reply.trim(), &Strokes::new());

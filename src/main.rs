@@ -160,7 +160,7 @@ fn main() {
 }
 
 fn oracle_test(png: &str) -> i32 {
-    let store = memory::MemoryStore::open();
+    let mut store = memory::MemoryStore::open();
     let o = match oracle::Oracle::spawn(store.is_some()) {
         Ok(o) => o,
         Err(e) => {
@@ -187,6 +187,13 @@ fn oracle_test(png: &str) -> i32 {
             Ok(Ok(Event::Show(id))) => {
                 println!("[would conjure memory {id} — {}]", memory::spoken_date(id));
                 got.push_str("(show)");
+            }
+            Ok(Ok(Event::Obliviate)) => {
+                if let Some(store) = store.as_mut() {
+                    let _ = store.clear();
+                }
+                println!("[memory erased]");
+                got.push_str("(obliviate)");
             }
             Ok(Ok(Event::Transcript(t))) => eprintln!("\n[transcript] {t}"),
             Ok(Err(e)) => {
@@ -621,6 +628,19 @@ fn run() -> std::io::Result<()> {
                                 }
                             }
                         }
+                        Ok(Event::Obliviate) => {
+                            if let Some(store) = store.as_mut() {
+                                if let Err(e) = store.clear() {
+                                    eprintln!("riddle: obliviate failed: {e}");
+                                }
+                            }
+                            let plan = plan_reply(&font, "Obliviate.", None);
+                            State::Replying {
+                                plan,
+                                next: Instant::now(),
+                                rx: Some(rx),
+                            }
+                        }
                         Ok(Event::Ink(text)) => {
                             turn_reply.push_str(&text);
                             let plan = plan_reply(&font, &text, None);
@@ -731,6 +751,10 @@ fn run() -> std::io::Result<()> {
                         }
                         Ok(Ok(Event::Show(_))) => {
                             eprintln!("riddle: conjuring directive mid-reply ignored");
+                            false
+                        }
+                        Ok(Ok(Event::Obliviate)) => {
+                            eprintln!("riddle: obliviate directive mid-reply ignored");
                             false
                         }
                         Ok(Err(e)) => {
