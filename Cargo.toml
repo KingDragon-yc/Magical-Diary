@@ -18,6 +18,10 @@ ureq = { version = "2.10", default-features = false, features = ["tls"] }
 name = "riddle-web"
 path = "src/bin/riddle-web.rs"
 
+[[bin]]
+name = "marauder-web"
+path = "src/bin/marauder-web.rs"
+
 [features]
 # Link libquill.so (vendor e-ink engine C ABI) for full-takeover mode.
 takeover = []
