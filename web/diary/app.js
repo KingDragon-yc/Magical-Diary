@@ -28,7 +28,7 @@
   async function configure(force = false) {
     if (!force) {
       try {
-        const status = await fetch('/api/config').then(r => r.json());
+        const status = await fetch('/api/diary/config').then(r => r.json());
         if (status.ready) return;
       } catch (_) {}
     }
@@ -58,8 +58,10 @@
     e.preventDefault(); setupError.textContent = '';
     const button = document.querySelector('#save-key'); button.disabled = true;
     try {
-      const res = await fetch('/api/config', {
-        method:'POST', headers:{'Content-Type':'application/octet-stream','X-Riddle-Setup':'1'}, body:apiKey.value.trim()
+      const res = await fetch('/api/diary/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Riddle-Setup': '1' },
+        body: JSON.stringify({ kimi: apiKey.value.trim() }),
       });
       if (!res.ok) throw new Error('The key does not look right.');
       setup.hidden = true; apiKey.value = ''; hint.style.opacity = '1';
@@ -103,7 +105,7 @@
     try {
       // Upload quickly, then poll short-lived requests. HarmonyOS browsers may
       // kill one long streaming connection while the model is thinking.
-      const request = fetch('/api/ask', { method: 'POST', headers: {'Content-Type':'image/png'}, body: png });
+      const request = fetch('/api/diary/ask', { method: 'POST', headers: {'Content-Type':'image/png'}, body: png });
       await drinking;
       const res = await request;
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -161,7 +163,7 @@
       writing = false;
     };
     while (!finished && waited < 240000) {
-      const res = await fetch(`/api/job/${encodeURIComponent(job)}?t=${Date.now()}`, {cache:'no-store'});
+      const res = await fetch(`/api/diary/job/${encodeURIComponent(job)}?t=${Date.now()}`, {cache:'no-store'});
       if (res.status === 404) throw new Error('The remembered answer has faded.');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const events = (await res.text()).split('\n').filter(Boolean).map(line => JSON.parse(line));

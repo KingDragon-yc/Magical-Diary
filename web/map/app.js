@@ -8,6 +8,8 @@
   const setup = document.querySelector('#setup');
   const setupForm = document.querySelector('#setup-form');
   const apiKey = document.querySelector('#api-key');
+  const amapKey = document.querySelector('#amap-key');
+  const amapSecurity = document.querySelector('#amap-security');
   const setupError = document.querySelector('#setup-error');
   const sealedHint = document.querySelector('#hint-sealed');
   const openHint = document.querySelector('#hint-open');
@@ -21,6 +23,7 @@
   let last = null;
   let toastTimer = 0;
   let state = 'sealed'; // sealed | opening | open | closing
+  let amap = { key: '', security: '' };
 
   function size() {
     const old = document.createElement('canvas');
@@ -53,11 +56,22 @@
     toastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
   }
 
+  function rememberAmap(cfg) {
+    if (cfg && cfg.amapKey) amap.key = cfg.amapKey;
+    if (cfg && cfg.amapSecurity) amap.security = cfg.amapSecurity;
+    if (amap.key && amap.security) {
+      window._AMapSecurityConfig = { securityJsCode: amap.security };
+    }
+  }
+
   async function configure(force = false) {
     if (!force) {
       try {
-        const status = await fetch('/api/config').then(r => r.json());
-        if (status.ready) return;
+        const status = await fetch('/api/map/config').then(r => r.json());
+        if (status.ready) {
+          rememberAmap(status);
+          return;
+        }
         if (status.mock) {
           showToast('Mock mode — any ink opens or seals the map.');
           return;
@@ -75,17 +89,26 @@
     const button = document.querySelector('#save-key');
     button.disabled = true;
     try {
-      const res = await fetch('/api/config', {
+      const payload = {
+        kimi: apiKey.value.trim(),
+        amapKey: amapKey.value.trim(),
+        amapSecurity: amapSecurity.value.trim(),
+      };
+      const res = await fetch('/api/map/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream', 'X-Marauder-Setup': '1' },
-        body: apiKey.value.trim(),
+        headers: { 'Content-Type': 'application/json', 'X-Marauder-Setup': '1' },
+        body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error('The key does not look right.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'The keys do not look right.');
+      rememberAmap(payload);
       setup.hidden = true;
       apiKey.value = '';
+      amapKey.value = '';
+      amapSecurity.value = '';
       sealedHint.style.opacity = '1';
     } catch (err) {
-      setupError.textContent = err.message || 'The secret could not be kept.';
+      setupError.textContent = err.message || 'The secrets could not be kept.';
     } finally {
       button.disabled = false;
     }
@@ -147,7 +170,7 @@
     const png = await makePageBlob();
     const drinking = drinkInk();
     try {
-      const request = fetch('/api/incantation', {
+      const request = fetch('/api/map/incantation', {
         method: 'POST',
         headers: {
           'Content-Type': 'image/png',
