@@ -163,8 +163,7 @@ body {
 }
 #campus-map,
 #map-veil,
-#footprint-track,
-#map-hotspots {
+#footprint-track {
   position: absolute;
   inset: 0;
 }
@@ -215,6 +214,29 @@ body {
 .paths path {
   stroke-dasharray: 10 13;
 }
+#campus-grounds path {
+  stroke-linejoin: round;
+}
+#campus-grounds .sports-centre {
+  fill: rgba(89, 73, 38, 0.08);
+  stroke: rgba(48, 32, 16, 0.58);
+  stroke-width: 3;
+}
+#campus-grounds .pitch {
+  fill: url(#field-lines);
+  stroke: rgba(48, 32, 16, 0.48);
+  stroke-width: 2.2;
+}
+#campus-grounds .pitch-basketball,
+#campus-grounds .pitch-badminton {
+  fill: rgba(89, 60, 29, 0.07);
+}
+#campus-grounds .ground-forest {
+  fill: rgba(65, 74, 34, 0.14);
+  stroke: rgba(48, 54, 25, 0.34);
+  stroke-width: 1.8;
+  stroke-dasharray: 4 5;
+}
 .buildings path {
   fill: rgba(89, 60, 29, 0.09);
   stroke: rgba(48, 32, 16, 0.67);
@@ -223,10 +245,19 @@ body {
 }
 .buildings path::after { content: ""; }
 .building-shape {
-  fill: rgba(89, 60, 29, 0.12);
+  fill: rgba(89, 60, 29, 0.18);
   stroke: rgba(45, 29, 14, 0.82);
   stroke-width: 3.5;
   stroke-linejoin: round;
+}
+.building-link {
+  filter: drop-shadow(0 1px 0 rgba(255, 245, 218, 0.28));
+}
+.building-clock .building-shape,
+.building-admin .building-shape,
+.building-two .building-shape,
+.building-three .building-shape {
+  fill: rgba(68, 43, 20, 0.23);
 }
 .building-detail-line {
   fill: none;
@@ -234,6 +265,11 @@ body {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.roof-triangle {
+  fill: rgba(89, 60, 29, 0.055);
+  stroke-width: 1.7;
+  stroke-dasharray: 5 4;
 }
 .athletics rect:first-child {
   fill: rgba(70, 49, 25, 0.07);
@@ -256,10 +292,26 @@ body {
 .map-labels {
   fill: rgba(44, 29, 15, 0.68);
   font: 25px MapCJK, cursive;
+  paint-order: stroke fill;
+  stroke: rgba(201, 184, 146, 0.76);
+  stroke-width: 5px;
+  stroke-linejoin: round;
 }
 .map-labels .school-label {
-  font-size: 42px;
+  font-size: 32px;
   fill: rgba(43, 28, 14, 0.84);
+}
+.map-labels .building-label {
+  font-size: 23px;
+  fill: rgba(40, 25, 12, 0.88);
+}
+.map-labels .field-label {
+  font-size: 28px;
+  fill: rgba(43, 28, 14, 0.62);
+}
+.osm-credit {
+  fill: rgba(47, 31, 15, 0.42);
+  font: 15px Georgia, serif;
 }
 .compass {
   fill: none;
@@ -285,33 +337,6 @@ body {
 @keyframes ink-draw {
   from { stroke-dasharray: 1 1800; stroke-dashoffset: 700; fill-opacity: 0; opacity: 0.12; }
   to { stroke-dasharray: 1800 1; stroke-dashoffset: 0; fill-opacity: 1; opacity: 1; }
-}
-
-#map-hotspots {
-  z-index: 5;
-  inset: auto;
-  left: 5.5%;
-  right: 5.5%;
-  top: 16%;
-  bottom: 15%;
-  width: auto;
-  height: auto;
-  padding: 1.2%;
-  pointer-events: none;
-}
-.building-hotspot {
-  opacity: 0.001;
-  pointer-events: none;
-  cursor: zoom-in;
-  transition: opacity 0.24s ease;
-}
-#map-shell[data-state="open"] .building-hotspot {
-  pointer-events: all;
-}
-#map-shell[data-state="open"] .building-hotspot:hover,
-#map-shell[data-state="open"] .building-hotspot:focus {
-  opacity: 0.18;
-  outline: none;
 }
 
 #building-detail {
@@ -605,7 +630,6 @@ body {
   .map-title { font-size: 34px; }
   .map-sub { font-size: 16px; }
   #map-stage { left: 4%; right: 4%; top: 17%; bottom: 17%; }
-  #map-hotspots { left: 4%; right: 4%; top: 17%; bottom: 17%; }
   #hint-open { font-size: 23px; }
   .map-labels { font-size: 22px; }
   .map-labels .school-label { font-size: 34px; }

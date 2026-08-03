@@ -39,87 +39,21 @@
               <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.7"/>
             </filter>
           </defs>
-
           <rect width="1200" height="680" fill="url(#paper-grid)" opacity=".34"/>
-          <g class="surroundings">
-            <path d="M1010-20L1220 160M950 35L1175 225M90 710L235 570M10 625L160 495"/>
-            <text x="1040" y="126" transform="rotate(40 1040 126)">球场路</text>
-            <text x="28" y="590" transform="rotate(-43 28 590)">苗栗路</text>
-          </g>
-
           <g class="campus-ink" filter="url(#roughen)">
-            <path class="campus-boundary" d="M437 41L495 5L548 53L608 26L1160 426Q1183 447 1174 482L1158 519Q1149 540 1120 536L900 484L748 570L646 675L238 667L70 406Q49 370 79 337L134 302L270 354L385 282L447 218L457 143L408 83Z"/>
-
-            <g class="paths">
-              <path d="M126 342L258 410L388 370L478 310L600 263L770 232L1060 432"/>
-              <path d="M261 410L308 518L302 642"/>
-              <path d="M388 370L480 456L658 494L889 484"/>
-              <path d="M478 310L526 118"/>
-              <path d="M308 518L404 560L536 520"/>
-              <path d="M605 263L664 454"/>
-            </g>
-
-            <g class="buildings">
-              <path d="M468 62L522 29L568 70L616 48L699 111L652 179L578 158L548 224L481 196L501 135Z"/>
-              <path d="M720 114L1118 414L1064 468L695 278Z"/>
-              <path d="M878 489L1116 545L1049 607L814 548Z"/>
-              <path d="M633 520L805 558L705 655L563 612Z"/>
-            </g>
-
-            <g id="building-clock" class="building-link">
-              <path class="building-shape" d="M105 327L164 300L329 493L264 552L205 496L218 471L81 394Z"/>
-              <path class="building-detail-line" d="M135 344L168 330L295 488L263 517L235 486L248 462L111 386Z"/>
-              <path class="building-detail-line" d="M174 335L141 366M232 407L199 437M282 466L246 497"/>
-            </g>
-
-            <g id="building-admin" class="building-link">
-              <path class="building-shape" d="M278 515L393 548L363 641L274 620L248 560Z"/>
-              <path class="building-detail-line" d="M286 543L364 565L343 613L289 600L270 565Z"/>
-              <path class="building-detail-line" d="M318 552L301 606M354 562L337 619"/>
-            </g>
-
-            <g id="building-two" class="building-link">
-              <path class="building-shape" d="M419 324L483 286L526 326L578 330L551 373L568 417L512 406L469 452L450 402L397 375L442 354Z"/>
-              <path class="building-detail-line" d="M453 326L484 311L514 344L548 347L526 374L541 397L503 388L474 421L464 387L429 371L462 357Z"/>
-            </g>
-
-            <g id="building-three" class="building-link">
-              <path class="building-shape" d="M559 408L636 385L696 419L686 458L726 493L686 552L640 515L591 529L598 479L558 459Z"/>
-              <path class="building-detail-line" d="M585 425L634 410L670 431L661 466L699 495L681 522L642 489L613 503L619 467L584 450Z"/>
-              <path class="building-detail-line" d="M617 419L640 489M663 428L619 467"/>
-            </g>
-
-            <g class="athletics">
-              <rect x="650" y="225" width="285" height="226" rx="12" transform="rotate(34 792 338)"/>
-              <rect x="677" y="247" width="231" height="181" rx="8" transform="rotate(34 792 338)" fill="url(#field-lines)"/>
-              <ellipse cx="792" cy="338" rx="77" ry="53" transform="rotate(34 792 338)"/>
-              <path d="M729 296L855 380M759 276L825 400"/>
-            </g>
-
-            <g class="gates">
-              <path d="M704 93l18-18m-6 29l18-18"/>
-              <path d="M1144 466l29 5m-30 10l29 5"/>
-              <path d="M246 650l-7 26m20-25l-7 26"/>
-            </g>
+            <g id="campus-grounds"></g>
+            <path id="campus-boundary" class="campus-boundary"/>
+            <g id="campus-paths" class="paths"></g>
+            <g id="campus-buildings" class="buildings"></g>
+            <g id="campus-named-buildings"></g>
           </g>
-
-          <g class="map-labels">
-            <text class="school-label" x="514" y="474">武汉市第六中学</text>
-            <text x="500" y="147">东北门</text>
-            <text x="867" y="201" transform="rotate(35 867 201)">教学楼</text>
-            <text x="720" y="343" transform="rotate(34 720 343)">操场</text>
-            <text x="143" y="408" transform="rotate(48 143 408)">钟楼</text>
-            <text x="281" y="579" transform="rotate(16 281 579)">行政楼</text>
-            <text x="445" y="378" transform="rotate(-12 445 378)">二号楼</text>
-            <text x="610" y="469" transform="rotate(16 610 469)">三号楼</text>
-            <text x="979" y="529" transform="rotate(14 979 529)">家长之家</text>
-          </g>
-
+          <g id="campus-labels" class="map-labels"></g>
           <g class="compass" transform="translate(108 548)">
             <circle r="39"/><circle r="29"/>
             <path d="M0-34L8-7L34 0L8 7L0 34L-8 7L-34 0L-8-7Z"/>
             <text x="-6" y="-47">N</text>
           </g>
+          <text class="osm-credit" x="1170" y="654" text-anchor="end">© OpenStreetMap contributors</text>
         </svg>
         <div id="map-veil" aria-hidden="true"></div>
         <div id="footprint-track" aria-hidden="true"></div>
@@ -128,18 +62,12 @@
     </section>
 
     <canvas id="paper"></canvas>
-    <svg id="map-hotspots" viewBox="0 0 1200 680" preserveAspectRatio="xMidYMid meet" aria-label="可放大的校园建筑">
-      <path class="building-hotspot" d="M105 327L164 300L329 493L264 552L205 496L218 471L81 394Z" data-building="clock" role="button" tabindex="0" aria-label="放大钟楼"></path>
-      <path class="building-hotspot" d="M278 515L393 548L363 641L274 620L248 560Z" data-building="admin" role="button" tabindex="0" aria-label="放大行政楼"></path>
-      <path class="building-hotspot" d="M419 324L483 286L526 326L578 330L551 373L568 417L512 406L469 452L450 402L397 375L442 354Z" data-building="two" role="button" tabindex="0" aria-label="放大二号楼"></path>
-      <path class="building-hotspot" d="M559 408L636 385L696 419L686 458L726 493L686 552L640 515L591 529L598 479L558 459Z" data-building="three" role="button" tabindex="0" aria-label="放大三号楼"></path>
-    </svg>
     <section id="building-detail" aria-live="polite" hidden>
       <button id="building-detail-close" type="button" aria-label="返回校园全图">×</button>
       <p id="building-detail-kicker">Selected building</p>
       <h2 id="building-detail-title"></h2>
       <svg id="building-detail-map" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-        <use id="building-detail-use" href=""></use>
+        <g id="building-detail-shape"></g>
       </svg>
       <p class="building-detail-hint">轻点空白处或 × 返回校园全图</p>
     </section>
@@ -161,6 +89,7 @@
       </form>
     </section>
   </main>
+  <script src="/map/campus-data.js"></script>
   <script src="/map/app.js"></script>
 </body>
 </html>
