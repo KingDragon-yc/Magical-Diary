@@ -19,6 +19,7 @@ const DIARY_HTML: &[u8] = include_bytes!("../../web/diary/index.html");
 const DIARY_JS: &[u8] = include_bytes!("../../web/diary/app.js");
 const DIARY_CSS: &[u8] = include_bytes!("../../web/diary/style.css");
 const MAP_HTML: &[u8] = include_bytes!("../../web/map/index.html");
+const MAP_CAMPUS_DATA: &[u8] = include_bytes!("../../web/map/campus-data.js");
 const MAP_JS: &[u8] = include_bytes!("../../web/map/app.js");
 const MAP_CSS: &[u8] = include_bytes!("../../web/map/style.css");
 const FONT: &[u8] = include_bytes!("../../fonts/DancingScript.ttf");
@@ -123,6 +124,9 @@ fn handle(mut stream: TcpStream, state: Arc<AppState>) -> std::io::Result<()> {
         ("GET", "/map") => redirect(&mut stream, "/map/"),
         ("GET", "/map/") | ("GET", "/map/index.html") => {
             asset(&mut stream, "text/html; charset=utf-8", MAP_HTML)
+        }
+        ("GET", "/map/campus-data.js") => {
+            asset(&mut stream, "text/javascript; charset=utf-8", MAP_CAMPUS_DATA)
         }
         ("GET", "/map/app.js") => asset(&mut stream, "text/javascript; charset=utf-8", MAP_JS),
         ("GET", "/map/style.css") => asset(&mut stream, "text/css; charset=utf-8", MAP_CSS),

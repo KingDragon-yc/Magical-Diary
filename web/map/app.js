@@ -16,16 +16,123 @@
   const buildingDetail = document.querySelector('#building-detail');
   const buildingDetailTitle = document.querySelector('#building-detail-title');
   const buildingDetailMap = document.querySelector('#building-detail-map');
-  const buildingDetailUse = document.querySelector('#building-detail-use');
+  const buildingDetailShape = document.querySelector('#building-detail-shape');
   const buildingDetailClose = document.querySelector('#building-detail-close');
-  const buildingLinks = [...document.querySelectorAll('.building-hotspot')];
 
-  const BUILDINGS = {
-    clock: { title: '钟楼', viewBox: '55 275 305 305' },
-    admin: { title: '行政楼', viewBox: '220 490 205 180' },
-    two: { title: '二号楼', viewBox: '370 260 235 220' },
-    three: { title: '三号楼', viewBox: '530 360 225 220' },
+  const campus = window.MARAUDER_CAMPUS;
+  const BUILDING_TITLES = {
+    clock: '钟楼',
+    admin: '行政楼',
+    two: '二号楼',
+    three: '三号楼',
   };
+  const BUILDINGS = Object.fromEntries(
+    Object.entries(campus.named).map(([key, building]) => [
+      key,
+      { ...building, title: BUILDING_TITLES[key], hit: [building.points] },
+    ]),
+  );
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  const pathData = points => points.map(([x, y], index) => `${index ? 'L' : 'M'}${x} ${y}`).join('') + 'Z';
+  const lineData = points => points.map(([x, y], index) => `${index ? 'L' : 'M'}${x} ${y}`).join('');
+  const svgElement = (name, attributes = {}) => {
+    const element = document.createElementNS(SVG_NS, name);
+    Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
+    return element;
+  };
+  const centerOf = points => ({
+    x: points.reduce((sum, point) => sum + point[0], 0) / points.length,
+    y: points.reduce((sum, point) => sum + point[1], 0) / points.length,
+  });
+
+  function renderCampus() {
+    const boundary = document.querySelector('#campus-boundary');
+    const grounds = document.querySelector('#campus-grounds');
+    const paths = document.querySelector('#campus-paths');
+    const buildings = document.querySelector('#campus-buildings');
+    const namedBuildings = document.querySelector('#campus-named-buildings');
+    const labels = document.querySelector('#campus-labels');
+    boundary.setAttribute('d', pathData(campus.boundary));
+
+    campus.grounds.forEach(ground => {
+      const kind = ground.tags.leisure === 'sports_centre'
+        ? 'sports-centre'
+        : ground.tags.leisure === 'pitch'
+          ? `pitch pitch-${ground.tags.sport || 'general'}`
+          : `ground ground-${ground.tags.landuse || 'general'}`;
+      grounds.appendChild(svgElement('path', { d: pathData(ground.points), class: kind }));
+    });
+
+    campus.roads
+      .filter(road => road.tags.highway === 'service')
+      .forEach(road => paths.appendChild(svgElement('path', { d: lineData(road.points) })));
+
+    const namedIds = new Set(Object.values(campus.named).map(building => building.id));
+    campus.buildings
+      .filter(building => !namedIds.has(building.id))
+      .forEach(building => buildings.appendChild(svgElement('path', {
+        d: pathData(building.points),
+        'data-osm-id': building.id,
+      })));
+
+    Object.entries(BUILDINGS).forEach(([key, building]) => {
+      const group = svgElement('g', {
+        id: `building-${key}`,
+        class: `building-link building-${key}`,
+        'data-building': key,
+      });
+      group.appendChild(svgElement('path', {
+        d: pathData(building.points),
+        class: 'building-shape',
+      }));
+      if (key === 'three') {
+        const points = building.points;
+        [
+          [points[1], points[6], points[10]],
+          [points[7], points[13], points[17]],
+          [points[14], points[19], points[22]],
+        ].forEach(triangle => group.appendChild(svgElement('path', {
+          d: pathData(triangle),
+          class: 'building-detail-line roof-triangle',
+        })));
+      }
+      namedBuildings.appendChild(group);
+
+      const center = centerOf(building.points);
+      const label = svgElement('text', {
+        x: center.x,
+        y: center.y + 7,
+        class: 'building-label',
+        'text-anchor': 'middle',
+      });
+      label.textContent = building.title;
+      labels.appendChild(label);
+    });
+
+    const field = campus.grounds.find(ground => ground.tags.leisure === 'sports_centre');
+    if (field) {
+      const center = centerOf(field.points);
+      const label = svgElement('text', {
+        x: center.x + 42,
+        y: center.y - 10,
+        class: 'field-label',
+        'text-anchor': 'middle',
+      });
+      label.textContent = '操场';
+      labels.appendChild(label);
+    }
+
+    const school = svgElement('text', {
+      x: 780,
+      y: 592,
+      class: 'school-label',
+      'text-anchor': 'middle',
+    });
+    school.textContent = '武汉市第六中学';
+    labels.appendChild(school);
+  }
+  renderCampus();
 
   let strokes = [];
   let current = null;
@@ -36,6 +143,7 @@
   let toastTimer = 0;
   let errorTimer = 0;
   let state = 'sealed';
+  let gesture = null;
 
   function size() {
     const old = document.createElement('canvas');
@@ -67,10 +175,35 @@
 
   function openBuilding(key) {
     if (state !== 'open' || !BUILDINGS[key]) return;
+    clearTimeout(timer);
+    clearInk();
     const selected = BUILDINGS[key];
     buildingDetailTitle.textContent = selected.title;
-    buildingDetailMap.setAttribute('viewBox', selected.viewBox);
-    buildingDetailUse.setAttribute('href', `#building-${key}`);
+    const xs = selected.points.map(point => point[0]);
+    const ys = selected.points.map(point => point[1]);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const pad = Math.max(maxX - minX, maxY - minY) * 0.22;
+    buildingDetailMap.setAttribute(
+      'viewBox',
+      `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`,
+    );
+    buildingDetailShape.replaceChildren(
+      svgElement('path', { d: pathData(selected.points), class: 'building-shape' }),
+    );
+    if (key === 'three') {
+      const points = selected.points;
+      [
+        [points[1], points[6], points[10]],
+        [points[7], points[13], points[17]],
+        [points[14], points[19], points[22]],
+      ].forEach(triangle => buildingDetailShape.appendChild(svgElement('path', {
+        d: pathData(triangle),
+        class: 'building-detail-line roof-triangle',
+      })));
+    }
     buildingDetail.hidden = false;
     shell.dataset.building = key;
     openHint.style.opacity = '0';
@@ -82,21 +215,6 @@
     if (state === 'open') openHint.style.opacity = '1';
   }
 
-  buildingLinks.forEach(link => {
-    link.addEventListener('click', event => {
-      event.preventDefault();
-      event.stopPropagation();
-      const key = link.dataset.building;
-      if (shell.dataset.building === key) closeBuilding();
-      else openBuilding(key);
-    });
-    link.addEventListener('keydown', event => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        openBuilding(link.dataset.building);
-      }
-    });
-  });
   buildingDetailClose.addEventListener('click', closeBuilding);
   buildingDetail.addEventListener('click', event => {
     if (event.target === buildingDetail) closeBuilding();
@@ -158,6 +276,47 @@
 
   const point = e => ({ x: e.clientX, y: e.clientY, p: e.pressure || 0.38 });
 
+  function pointInPolygon(point, polygon) {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const [xi, yi] = polygon[i];
+      const [xj, yj] = polygon[j];
+      const crosses = ((yi > point.y) !== (yj > point.y))
+        && point.x < ((xj - xi) * (point.y - yi)) / (yj - yi) + xi;
+      if (crosses) inside = !inside;
+    }
+    return inside;
+  }
+
+  function mapPoint(clientX, clientY) {
+    const svg = document.querySelector('#campus-map');
+    const rect = svg.getBoundingClientRect();
+    const style = getComputedStyle(svg);
+    const padLeft = parseFloat(style.paddingLeft) || 0;
+    const padRight = parseFloat(style.paddingRight) || 0;
+    const padTop = parseFloat(style.paddingTop) || 0;
+    const padBottom = parseFloat(style.paddingBottom) || 0;
+    const contentWidth = rect.width - padLeft - padRight;
+    const contentHeight = rect.height - padTop - padBottom;
+    const scale = Math.min(contentWidth / 1200, contentHeight / 680);
+    if (!Number.isFinite(scale) || scale <= 0) return null;
+    const originX = rect.left + padLeft + (contentWidth - 1200 * scale) / 2;
+    const originY = rect.top + padTop + (contentHeight - 680 * scale) / 2;
+    return {
+      x: (clientX - originX) / scale,
+      y: (clientY - originY) / scale,
+    };
+  }
+
+  function buildingAt(clientX, clientY) {
+    const point = mapPoint(clientX, clientY);
+    if (!point) return null;
+    for (const [key, building] of Object.entries(BUILDINGS)) {
+      if (building.hit.some(polygon => pointInPolygon(point, polygon))) return key;
+    }
+    return null;
+  }
+
   canvas.addEventListener('pointerdown', e => {
     if (busy || state === 'opening' || state === 'closing') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -165,6 +324,7 @@
     canvas.setPointerCapture(e.pointerId);
     clearTimeout(timer);
     if (state === 'open') openHint.style.opacity = '0';
+    gesture = { x: e.clientX, y: e.clientY, started: performance.now(), moved: false };
     current = [];
     strokes.push(current);
     last = point(e);
@@ -176,11 +336,19 @@
   });
 
   canvas.addEventListener('pointermove', e => {
-    if (!current || busy) return;
+    if (!current || busy) {
+      if (!busy && state === 'open') {
+        canvas.style.cursor = buildingAt(e.clientX, e.clientY) ? 'zoom-in' : 'crosshair';
+      }
+      return;
+    }
     e.preventDefault();
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     for (const ev of events) {
       const p = point(ev);
+      if (gesture && Math.hypot(p.x - gesture.x, p.y - gesture.y) > 16) {
+        gesture.moved = true;
+      }
       ctx.strokeStyle = '#2a2418';
       ctx.lineWidth = 2.1 + p.p * 4.4;
       ctx.beginPath();
@@ -195,8 +363,24 @@
   const up = e => {
     if (!current) return;
     e.preventDefault();
+    const wasTap = e.type === 'pointerup'
+      && state === 'open'
+      && gesture
+      && !gesture.moved
+      && performance.now() - gesture.started < 750;
+    if (wasTap) {
+      const building = buildingAt(e.clientX, e.clientY);
+      current = null;
+      last = null;
+      gesture = null;
+      clearInk();
+      if (building) openBuilding(building);
+      else restoreHint();
+      return;
+    }
     current = null;
     last = null;
+    gesture = null;
     timer = setTimeout(commit, 2800);
   };
   canvas.addEventListener('pointerup', up);
@@ -332,6 +516,7 @@
     ctx.clearRect(0, 0, innerWidth, innerHeight);
     strokes = [];
     current = null;
+    gesture = null;
   }
 
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
