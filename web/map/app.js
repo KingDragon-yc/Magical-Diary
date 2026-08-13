@@ -18,6 +18,9 @@
   const buildingDetailMap = document.querySelector('#building-detail-map');
   const buildingDetailShape = document.querySelector('#building-detail-shape');
   const buildingDetailClose = document.querySelector('#building-detail-close');
+  const selfLocation = document.querySelector('#self-location');
+  const selfAccuracy = document.querySelector('#self-accuracy');
+  const selfMark = document.querySelector('#self-mark');
 
   const campus = window.MARAUDER_CAMPUS;
   const BUILDING_TITLES = {
@@ -134,6 +137,152 @@
   }
   renderCampus();
 
+  const METERS_PER_DEG_LAT = 111320;
+  const CAMPUS_REACH_M = 220;
+  let geoWatch = 0;
+  let locationHinted = false;
+  let pendingLocationHint = '';
+
+  function projectWgs84(lat, lon) {
+    const p = campus.projection;
+    return {
+      x: p.offsetX + (lon - p.minLon) * p.lonScale * p.scale,
+      y: p.offsetY + (p.maxLat - lat) * p.scale,
+    };
+  }
+
+  function unproject(x, y) {
+    const p = campus.projection;
+    return {
+      lon: p.minLon + (x - p.offsetX) / (p.lonScale * p.scale),
+      lat: p.maxLat - (y - p.offsetY) / p.scale,
+    };
+  }
+
+  function metersToMap(meters) {
+    return meters * campus.projection.scale / METERS_PER_DEG_LAT;
+  }
+
+  function distanceOutsideCampusM(lat, lon) {
+    const p = campus.projection;
+    const clampLon = Math.min(Math.max(lon, p.minLon), p.maxLon);
+    const clampLat = Math.min(Math.max(lat, p.minLat), p.maxLat);
+    const dLonM = (lon - clampLon) * p.lonScale * METERS_PER_DEG_LAT;
+    const dLatM = (lat - clampLat) * METERS_PER_DEG_LAT;
+    return Math.hypot(dLonM, dLatM);
+  }
+
+  function readDevHere() {
+    const params = new URLSearchParams(location.search);
+    const here = params.get('here');
+    if (!here || !campus.projection) return null;
+    const acc = Number(params.get('acc'));
+    const accuracy = Number.isFinite(acc) && acc > 0 ? acc : 28;
+    if (here === 'campus') {
+      const p = campus.projection;
+      return {
+        lat: (p.minLat + p.maxLat) / 2,
+        lon: (p.minLon + p.maxLon) / 2,
+        accuracy,
+      };
+    }
+    if (here === 'clock' && BUILDINGS.clock) {
+      const center = centerOf(BUILDINGS.clock.points);
+      return { ...unproject(center.x, center.y), accuracy };
+    }
+    if (here === 'off') {
+      return { lat: 30.5928, lon: 114.3055, accuracy };
+    }
+    const parts = here.split(',').map(Number);
+    if (parts.length >= 2 && parts.every(Number.isFinite)) {
+      return { lat: parts[0], lon: parts[1], accuracy };
+    }
+    return null;
+  }
+
+  function hideSelfLocation() {
+    selfLocation.hidden = true;
+  }
+
+  function hintLocation(text) {
+    if (locationHinted) return;
+    locationHinted = true;
+    if (state !== 'open') {
+      pendingLocationHint = text;
+      return;
+    }
+    showToast(text);
+  }
+
+  function flushLocationHint() {
+    if (!pendingLocationHint || state !== 'open') return;
+    const text = pendingLocationHint;
+    pendingLocationHint = '';
+    setTimeout(() => {
+      if (state === 'open') showToast(text);
+    }, 3400);
+  }
+
+  function applySelfFix(lat, lon, accuracy) {
+    if (!campus.projection) return;
+    if (distanceOutsideCampusM(lat, lon) > CAMPUS_REACH_M) {
+      hideSelfLocation();
+      hintLocation('You stand beyond these grounds.');
+      return;
+    }
+    const { x, y } = projectWgs84(lat, lon);
+    const radius = Math.max(14, metersToMap(accuracy || 35));
+    selfAccuracy.setAttribute('cx', x.toFixed(1));
+    selfAccuracy.setAttribute('cy', y.toFixed(1));
+    selfAccuracy.setAttribute('r', radius.toFixed(1));
+    selfMark.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+    selfLocation.hidden = false;
+  }
+
+  function beginSelfLocation() {
+    hideSelfLocation();
+    locationHinted = false;
+    pendingLocationHint = '';
+    const mock = readDevHere();
+    if (mock) {
+      applySelfFix(mock.lat, mock.lon, mock.accuracy);
+      return;
+    }
+    if (!campus.projection) {
+      hintLocation('The parchment has forgotten how these grounds were drawn.');
+      return;
+    }
+    if (!window.isSecureContext) {
+      hintLocation('This charm needs a sealed passage — open the map through HTTPS, or from this same device.');
+      return;
+    }
+    if (!navigator.geolocation) {
+      hintLocation('This parchment cannot sense footsteps here.');
+      return;
+    }
+    geoWatch = navigator.geolocation.watchPosition(
+      pos => applySelfFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
+      err => {
+        hideSelfLocation();
+        if (err && err.code === 1) {
+          hintLocation('The map will not pry. It cannot see you unless you allow it.');
+        } else {
+          hintLocation('The ink cannot find your steps just now.');
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 4000, timeout: 12000 },
+    );
+  }
+
+  function stopSelfLocation() {
+    if (geoWatch && navigator.geolocation) {
+      navigator.geolocation.clearWatch(geoWatch);
+    }
+    geoWatch = 0;
+    pendingLocationHint = '';
+    hideSelfLocation();
+  }
+
   let strokes = [];
   let current = null;
   let timer = 0;
@@ -171,6 +320,7 @@
     }
     openHint.style.opacity = next === 'open' ? '1' : '0';
     if (next !== 'open') closeBuilding();
+    if (next === 'open') flushLocationHint();
   }
 
   function openBuilding(key) {
@@ -434,6 +584,7 @@
   async function revealMap() {
     setState('opening');
     createFootprints();
+    beginSelfLocation();
     await delay(2250);
     setState('open');
     showToast('The map awakens.');
@@ -442,6 +593,7 @@
   async function sealMap() {
     setState('closing');
     showToast('Mischief managed.');
+    stopSelfLocation();
     await delay(950);
     footprintTrack.replaceChildren();
     setState('sealed');

@@ -435,6 +435,29 @@ body {
   to { opacity: 1; filter: brightness(1); }
 }
 
+#self-location {
+  pointer-events: none;
+}
+#self-location[hidden] { display: none; }
+.self-accuracy {
+  fill: rgba(58, 38, 18, 0.1);
+  stroke: rgba(52, 34, 16, 0.28);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 7;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+#map-shell[data-state="open"] .self-accuracy {
+  animation: self-breathe 3.6s ease-in-out infinite;
+}
+.self-print {
+  fill: rgba(41, 28, 15, 0.62);
+}
+@keyframes self-breathe {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+
 #footprint-track {
   z-index: 3;
   pointer-events: none;
@@ -642,4 +665,5 @@ body {
   .step { animation-duration: 0.01ms; opacity: 0.4; }
   #map-veil { animation-duration: 0.01ms !important; }
   #parchment, #sealed-layer, #open-layer, #toast { transition-duration: 0.01ms; }
+  .self-accuracy { animation: none; }
 }

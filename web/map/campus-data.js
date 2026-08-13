@@ -6,6 +6,19 @@ window.MARAUDER_CAMPUS = {
     "fetched": "2026-07-30",
     "campusWay": "1323849877"
   },
+  "projection": {
+    "minLon": 114.2846498,
+    "maxLon": 114.2881077,
+    "minLat": 30.6042075,
+    "maxLat": 30.6065083,
+    "lonScale": 0.8606944212526849,
+    "scale": 255563.28233653016,
+    "offsetX": 219.69688789141418,
+    "offsetY": 46,
+    "width": 1200,
+    "height": 680,
+    "padding": 46
+  },
   "boundary": [
     [
       332.5,
