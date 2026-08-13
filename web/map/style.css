@@ -453,6 +453,26 @@ body {
 .self-print {
   fill: rgba(41, 28, 15, 0.62);
 }
+#fellow-locations {
+  pointer-events: none;
+}
+.fellow-mark .fellow-accuracy {
+  fill: rgba(58, 38, 18, 0.07);
+  stroke: rgba(52, 34, 16, 0.2);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 6;
+}
+.fellow-print {
+  fill: rgba(41, 28, 15, 0.42);
+}
+.fellow-label {
+  fill: rgba(44, 29, 15, 0.58);
+  font: 16px MapScript, MapCJK, cursive;
+  paint-order: stroke fill;
+  stroke: rgba(201, 184, 146, 0.7);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
 @keyframes self-breathe {
   0%, 100% { opacity: 0.72; }
   50% { opacity: 1; }

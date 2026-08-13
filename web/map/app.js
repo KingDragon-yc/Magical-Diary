@@ -21,6 +21,7 @@
   const selfLocation = document.querySelector('#self-location');
   const selfAccuracy = document.querySelector('#self-accuracy');
   const selfMark = document.querySelector('#self-mark');
+  const fellowLocations = document.querySelector('#fellow-locations');
 
   const campus = window.MARAUDER_CAMPUS;
   const BUILDING_TITLES = {
@@ -139,9 +140,13 @@
 
   const METERS_PER_DEG_LAT = 111320;
   const CAMPUS_REACH_M = 220;
+  const WANDERER_KEY = 'marauder-wanderer';
   let geoWatch = 0;
   let locationHinted = false;
   let pendingLocationHint = '';
+  let lastFix = null;
+  let presenceTimer = 0;
+  let fellowHinted = false;
 
   function projectWgs84(lat, lon) {
     const p = campus.projection;
@@ -200,6 +205,47 @@
     return null;
   }
 
+  function readDevFellows() {
+    const raw = new URLSearchParams(location.search).get('fellows');
+    if (!raw || !campus.projection) return [];
+    return raw.split(',').flatMap(token => {
+      const key = token.trim();
+      if (!key) return [];
+      if (key === 'campus') {
+        const p = campus.projection;
+        return [{
+          alias: 'A sketch',
+          lat: (p.minLat + p.maxLat) / 2,
+          lon: (p.minLon + p.maxLon) / 2,
+          accuracy: 32,
+        }];
+      }
+      if (BUILDINGS[key]) {
+        const center = centerOf(BUILDINGS[key].points);
+        return [{
+          alias: BUILDING_TITLES[key],
+          ...unproject(center.x, center.y),
+          accuracy: 24,
+        }];
+      }
+      return [];
+    });
+  }
+
+  function wandererId() {
+    try {
+      let id = sessionStorage.getItem(WANDERER_KEY);
+      if (id && /^[a-zA-Z0-9_-]{8,40}$/.test(id)) return id;
+      const bytes = new Uint8Array(12);
+      crypto.getRandomValues(bytes);
+      id = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+      sessionStorage.setItem(WANDERER_KEY, id);
+      return id;
+    } catch (_) {
+      return `ink${Math.floor(Math.random() * 1e9)}`.slice(0, 16);
+    }
+  }
+
   function hideSelfLocation() {
     selfLocation.hidden = true;
   }
@@ -226,10 +272,15 @@
   function applySelfFix(lat, lon, accuracy) {
     if (!campus.projection) return;
     if (distanceOutsideCampusM(lat, lon) > CAMPUS_REACH_M) {
+      lastFix = null;
       hideSelfLocation();
+      leavePresence();
       hintLocation('You stand beyond these grounds.');
+      renderFellows(readDevFellows());
       return;
     }
+    const firstFix = !lastFix;
+    lastFix = { lat, lon, accuracy };
     const { x, y } = projectWgs84(lat, lon);
     const radius = Math.max(14, metersToMap(accuracy || 35));
     selfAccuracy.setAttribute('cx', x.toFixed(1));
@@ -237,17 +288,127 @@
     selfAccuracy.setAttribute('r', radius.toFixed(1));
     selfMark.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
     selfLocation.hidden = false;
+    if (firstFix) sharePresence();
+  }
+
+  function renderFellows(fellows) {
+    fellowLocations.replaceChildren();
+    fellows.forEach(fellow => {
+      if (!Number.isFinite(fellow.lat) || !Number.isFinite(fellow.lon)) return;
+      if (distanceOutsideCampusM(fellow.lat, fellow.lon) > CAMPUS_REACH_M) return;
+      const { x, y } = projectWgs84(fellow.lat, fellow.lon);
+      const group = svgElement('g', {
+        class: 'fellow-mark',
+        transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})`,
+      });
+      const radius = Math.max(12, metersToMap(fellow.accuracy || 40));
+      group.appendChild(svgElement('circle', {
+        class: 'fellow-accuracy',
+        r: radius.toFixed(1),
+      }));
+      group.appendChild(svgElement('ellipse', {
+        class: 'fellow-print',
+        cx: '-4.2',
+        cy: '3.4',
+        rx: '3.1',
+        ry: '6.6',
+        transform: 'rotate(-18 -4.2 3.4)',
+      }));
+      group.appendChild(svgElement('ellipse', {
+        class: 'fellow-print',
+        cx: '4.8',
+        cy: '-3.6',
+        rx: '3.1',
+        ry: '6.6',
+        transform: 'rotate(14 4.8 -3.6)',
+      }));
+      if (fellow.alias) {
+        const label = svgElement('text', {
+          class: 'fellow-label',
+          x: '0',
+          y: '20',
+          'text-anchor': 'middle',
+        });
+        label.textContent = String(fellow.alias).slice(0, 18);
+        group.appendChild(label);
+      }
+      fellowLocations.appendChild(group);
+    });
+  }
+
+  async function sharePresence() {
+    const sketched = readDevFellows();
+    if (!lastFix) {
+      renderFellows(sketched);
+      return;
+    }
+    try {
+      const res = await fetch('/api/map/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: wandererId(),
+          lat: lastFix.lat,
+          lon: lastFix.lon,
+          accuracy: lastFix.accuracy,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const fellows = Array.isArray(data.fellows) ? data.fellows : [];
+      renderFellows(sketched.concat(fellows));
+      if (fellows.length && !fellowHinted && state === 'open') {
+        fellowHinted = true;
+        showToast('Other footsteps join the ink.');
+      }
+    } catch (_) {
+      renderFellows(sketched);
+    }
+  }
+
+  function leavePresence() {
+    const id = (() => {
+      try { return sessionStorage.getItem(WANDERER_KEY); } catch (_) { return null; }
+    })();
+    if (!id) return;
+    try {
+      fetch('/api/map/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({ id, leave: true }),
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  function beginPresence() {
+    clearInterval(presenceTimer);
+    sharePresence();
+    presenceTimer = setInterval(() => {
+      if (state === 'opening' || state === 'open') sharePresence();
+    }, 4000);
+  }
+
+  function stopPresence() {
+    clearInterval(presenceTimer);
+    presenceTimer = 0;
+    leavePresence();
+    fellowLocations.replaceChildren();
+    lastFix = null;
+    fellowHinted = false;
   }
 
   function beginSelfLocation() {
     hideSelfLocation();
     locationHinted = false;
     pendingLocationHint = '';
+    lastFix = null;
     const mock = readDevHere();
     if (mock) {
       applySelfFix(mock.lat, mock.lon, mock.accuracy);
+      beginPresence();
       return;
     }
+    beginPresence();
     if (!campus.projection) {
       hintLocation('The parchment has forgotten how these grounds were drawn.');
       return;
@@ -264,6 +425,7 @@
       pos => applySelfFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
       err => {
         hideSelfLocation();
+        lastFix = null;
         if (err && err.code === 1) {
           hintLocation('The map will not pry. It cannot see you unless you allow it.');
         } else {
@@ -280,6 +442,7 @@
     }
     geoWatch = 0;
     pendingLocationHint = '';
+    stopPresence();
     hideSelfLocation();
   }
 
@@ -672,6 +835,8 @@
   }
 
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+  addEventListener('pagehide', leavePresence);
 
   let hold = 0;
   let held = false;

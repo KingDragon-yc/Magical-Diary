@@ -2,7 +2,7 @@
 //!
 //! One server, two parchments: open `/` to choose Magical Diary or Marauder's Map.
 
-use riddle::marauder::{self, Action, Expect};
+use riddle::marauder::{self, Action, Expect, PresenceBook};
 use riddle::memory::{MemoryStore, Strokes};
 use riddle::oracle::{Event, Oracle, TurnContext};
 use std::collections::HashMap;
@@ -33,6 +33,7 @@ struct Job {
 struct AppState {
     memory: Mutex<Option<MemoryStore>>,
     jobs: Mutex<HashMap<String, Job>>,
+    wanderers: Mutex<PresenceBook>,
 }
 
 fn main() {
@@ -48,6 +49,7 @@ fn main() {
     let state = Arc::new(AppState {
         memory: Mutex::new(MemoryStore::open()),
         jobs: Mutex::new(HashMap::new()),
+        wanderers: Mutex::new(PresenceBook::new()),
     });
     let listener = TcpListener::bind(&bind).unwrap_or_else(|e| {
         eprintln!("riddle-web: cannot listen on {bind}: {e}");
@@ -175,6 +177,11 @@ fn handle(mut stream: TcpStream, state: Arc<AppState>) -> std::io::Result<()> {
             let mut png = vec![0u8; content_len];
             reader.read_exact(&mut png)?;
             map_incantation(&mut stream, &png, expect)
+        }
+        ("POST", "/api/map/presence") if content_len > 0 && content_len <= 1024 => {
+            let mut body = vec![0u8; content_len];
+            reader.read_exact(&mut body)?;
+            map_presence(&mut stream, &body, &state)
         }
         _ => response(&mut stream, "404 Not Found", "text/plain", b"Not found"),
     }
@@ -462,6 +469,81 @@ fn map_incantation(stream: &mut TcpStream, png: &[u8], expect: Expect) -> std::i
     )
 }
 
+fn map_presence(stream: &mut TcpStream, body: &[u8], state: &Arc<AppState>) -> std::io::Result<()> {
+    let text = String::from_utf8_lossy(body);
+    let id = json_str_field(&text, "id").unwrap_or_default();
+    let leave = json_bool_field(&text, "leave").unwrap_or(false);
+    let Ok(mut book) = state.wanderers.lock() else {
+        return response(
+            stream,
+            "503 Service Unavailable",
+            "application/json; charset=utf-8",
+            br#"{"ok":false,"error":"The parchment cannot keep the names just now."}"#,
+        );
+    };
+    let now = Instant::now();
+    if leave {
+        book.leave(&id);
+        return response(
+            stream,
+            "200 OK",
+            "application/json; charset=utf-8",
+            br#"{"ok":true,"fellows":[]}"#,
+        );
+    }
+    let lat = json_num_field(&text, "lat");
+    let lon = json_num_field(&text, "lon");
+    let accuracy = json_num_field(&text, "accuracy").unwrap_or(35.0);
+    let (Some(lat), Some(lon)) = (lat, lon) else {
+        return response(
+            stream,
+            "400 Bad Request",
+            "application/json; charset=utf-8",
+            br#"{"ok":false,"error":"The ink cannot find those steps."}"#,
+        );
+    };
+    match book.upsert(id.clone(), lat, lon, accuracy, now) {
+        Ok(alias) => {
+            let fellows = book.fellows(&id, now);
+            let mut body = format!(
+                "{{\"ok\":true,\"alias\":{},\"fellows\":[",
+                quote(&alias)
+            );
+            for (index, fellow) in fellows.iter().enumerate() {
+                if index > 0 {
+                    body.push(',');
+                }
+                body.push_str(&format!(
+                    "{{\"alias\":{},\"lat\":{:.6},\"lon\":{:.6},\"accuracy\":{:.1}}}",
+                    quote(&fellow.alias),
+                    fellow.lat,
+                    fellow.lon,
+                    fellow.accuracy
+                ));
+            }
+            body.push_str("]}");
+            response(
+                stream,
+                "200 OK",
+                "application/json; charset=utf-8",
+                body.as_bytes(),
+            )
+        }
+        Err(err) => {
+            let body = format!(
+                "{{\"ok\":false,\"error\":{}}}",
+                quote(err.as_hint())
+            );
+            response(
+                stream,
+                "400 Bad Request",
+                "application/json; charset=utf-8",
+                body.as_bytes(),
+            )
+        }
+    }
+}
+
 fn asset(stream: &mut TcpStream, content_type: &str, body: &[u8]) -> std::io::Result<()> {
     response(stream, "200 OK", content_type, body)
 }
@@ -741,6 +823,29 @@ fn json_str_field(s: &str, key: &str) -> Option<String> {
         }
     }
     Some(out)
+}
+
+fn json_num_field(s: &str, key: &str) -> Option<f64> {
+    let marker = format!("\"{key}\"");
+    let i = s.find(&marker)?;
+    let after = s[i + marker.len()..].trim_start().strip_prefix(':')?.trim_start();
+    let end = after
+        .find(|c: char| matches!(c, ',' | '}' | ']' | ' ' | '\n' | '\r' | '\t'))
+        .unwrap_or(after.len());
+    after[..end].parse().ok()
+}
+
+fn json_bool_field(s: &str, key: &str) -> Option<bool> {
+    let marker = format!("\"{key}\"");
+    let i = s.find(&marker)?;
+    let after = s[i + marker.len()..].trim_start().strip_prefix(':')?.trim_start();
+    if after.starts_with("true") {
+        Some(true)
+    } else if after.starts_with("false") {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 fn build_ctx(state: &Arc<AppState>) -> TurnContext {

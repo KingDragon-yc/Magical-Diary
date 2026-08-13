@@ -1,7 +1,174 @@
 //! Marauder's Map passphrase recognition — transcribe handwriting, then fuzzily
-//! match it against one of two spells.
+//! match it against one of two spells. Also keeps short-lived opted-in footprints
+//! for wanderers who have already unsealed the same local map.
 
+use std::collections::HashMap;
 use std::io::Read;
+use std::time::{Duration, Instant};
+
+/// How long a shared footprint stays after the last heartbeat.
+pub const PRESENCE_TTL: Duration = Duration::from_secs(22);
+/// Cap on simultaneous opted-in wanderers on one parchment.
+pub const PRESENCE_MAX: usize = 16;
+
+/// Wuhan No.6 Middle School snapshot bbox plus ~250 m of GPS drift.
+const CAMPUS_MIN_LON: f64 = 114.282;
+const CAMPUS_MAX_LON: f64 = 114.291;
+const CAMPUS_MIN_LAT: f64 = 30.602;
+const CAMPUS_MAX_LAT: f64 = 30.609;
+
+const ALIASES: &[&str] = &[
+    "Padfoot",
+    "Prongs",
+    "Moony",
+    "Wormtail",
+    "A black dog",
+    "A stag",
+    "A wolf",
+    "A rat",
+    "Ink II",
+    "Ink III",
+    "Ink IV",
+    "Ink V",
+    "Ink VI",
+    "Ink VII",
+    "Ink VIII",
+    "Ink IX",
+];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wanderer {
+    pub id: String,
+    pub alias: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub accuracy: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresenceError {
+    BadId,
+    BadFix,
+    OffCampus,
+    Crowded,
+}
+
+impl PresenceError {
+    pub fn as_hint(self) -> &'static str {
+        match self {
+            Self::BadId => "The ink cannot keep that name.",
+            Self::BadFix => "The ink cannot find those steps.",
+            Self::OffCampus => "You stand beyond these grounds.",
+            Self::Crowded => "The parchment is too crowded.",
+        }
+    }
+}
+
+/// In-memory, expiring book of opted-in footsteps. Never stores MAC addresses
+/// or a trail of past points — only the latest fix for each wanderer id.
+#[derive(Default)]
+pub struct PresenceBook {
+    wanderers: HashMap<String, (Wanderer, Instant)>,
+}
+
+impl PresenceBook {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn upsert(
+        &mut self,
+        id: String,
+        lat: f64,
+        lon: f64,
+        accuracy: f64,
+        now: Instant,
+    ) -> Result<String, PresenceError> {
+        if !valid_wanderer_id(&id) {
+            return Err(PresenceError::BadId);
+        }
+        if !lat.is_finite() || !lon.is_finite() || !accuracy.is_finite() {
+            return Err(PresenceError::BadFix);
+        }
+        if !on_campus(lat, lon) {
+            self.wanderers.remove(&id);
+            return Err(PresenceError::OffCampus);
+        }
+        self.prune(now);
+        let accuracy = accuracy.clamp(8.0, 250.0);
+        if let Some((wanderer, seen)) = self.wanderers.get_mut(&id) {
+            wanderer.lat = lat;
+            wanderer.lon = lon;
+            wanderer.accuracy = accuracy;
+            *seen = now;
+            return Ok(wanderer.alias.clone());
+        }
+        if self.wanderers.len() >= PRESENCE_MAX {
+            return Err(PresenceError::Crowded);
+        }
+        let alias = next_alias(&self.wanderers);
+        self.wanderers.insert(
+            id.clone(),
+            (
+                Wanderer {
+                    id: id.clone(),
+                    alias: alias.clone(),
+                    lat,
+                    lon,
+                    accuracy,
+                },
+                now,
+            ),
+        );
+        Ok(alias)
+    }
+
+    pub fn leave(&mut self, id: &str) {
+        self.wanderers.remove(id);
+    }
+
+    pub fn fellows(&mut self, self_id: &str, now: Instant) -> Vec<Wanderer> {
+        self.prune(now);
+        self.wanderers
+            .values()
+            .filter(|(wanderer, _)| wanderer.id != self_id)
+            .map(|(wanderer, _)| wanderer.clone())
+            .collect()
+    }
+
+    fn prune(&mut self, now: Instant) {
+        self.wanderers
+            .retain(|_, (_, seen)| now.saturating_duration_since(*seen) <= PRESENCE_TTL);
+    }
+}
+
+fn valid_wanderer_id(id: &str) -> bool {
+    let len = id.len();
+    (8..=40).contains(&len)
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn on_campus(lat: f64, lon: f64) -> bool {
+    lat >= CAMPUS_MIN_LAT
+        && lat <= CAMPUS_MAX_LAT
+        && lon >= CAMPUS_MIN_LON
+        && lon <= CAMPUS_MAX_LON
+}
+
+fn next_alias(existing: &HashMap<String, (Wanderer, Instant)>) -> String {
+    let used: Vec<&str> = existing
+        .values()
+        .map(|(wanderer, _)| wanderer.alias.as_str())
+        .collect();
+    ALIASES
+        .iter()
+        .find(|alias| !used.contains(alias))
+        .copied()
+        .unwrap_or("A wanderer")
+        .to_string()
+}
 
 const TRANSCRIBE_PROMPT: &str = concat!(
     "You are an expert at reading messy handwriting on aged parchment. ",
@@ -364,5 +531,51 @@ mod tests {
             match_incantation("I solemnly swear that I am up to no good", Expect::Close),
             Action::None
         );
+    }
+
+    #[test]
+    fn presence_shares_latest_fix_but_not_self() {
+        let mut book = PresenceBook::new();
+        let now = Instant::now();
+        let alias = book
+            .upsert("wanderer01".into(), 30.6054, 114.2853, 20.0, now)
+            .unwrap();
+        assert_eq!(alias, "Padfoot");
+        book.upsert("wanderer02".into(), 30.6055, 114.2860, 35.0, now)
+            .unwrap();
+        let fellows = book.fellows("wanderer01", now);
+        assert_eq!(fellows.len(), 1);
+        assert_eq!(fellows[0].alias, "Prongs");
+        assert!(fellows.iter().all(|w| w.id != "wanderer01"));
+    }
+
+    #[test]
+    fn presence_expires_and_rejects_off_campus() {
+        let mut book = PresenceBook::new();
+        let now = Instant::now();
+        book.upsert("wanderer01".into(), 30.6054, 114.2853, 20.0, now)
+            .unwrap();
+        assert!(book.fellows("other-----", now + PRESENCE_TTL + Duration::from_secs(1)).is_empty());
+        assert_eq!(
+            book.upsert("wanderer02".into(), 31.2, 121.5, 20.0, now),
+            Err(PresenceError::OffCampus)
+        );
+        assert_eq!(
+            book.upsert("bad".into(), 30.6054, 114.2853, 20.0, now),
+            Err(PresenceError::BadId)
+        );
+    }
+
+    #[test]
+    fn presence_leave_frees_the_alias() {
+        let mut book = PresenceBook::new();
+        let now = Instant::now();
+        book.upsert("wanderer01".into(), 30.6054, 114.2853, 20.0, now)
+            .unwrap();
+        book.leave("wanderer01");
+        let alias = book
+            .upsert("wanderer02".into(), 30.6054, 114.2853, 20.0, now)
+            .unwrap();
+        assert_eq!(alias, "Padfoot");
     }
 }
